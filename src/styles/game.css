@@ -70,6 +70,12 @@
   background: rgba(255, 255, 255, 0.04); color: var(--chalk); font-weight: 700; font-size: 14px; cursor: pointer;
 }
 .emote-toggle:hover { background: rgba(255, 255, 255, 0.1); }
+/* 채팅 칸이 안 보일 때 온 상대 말 수(11-29) — 게임판 채팅 단추 · 결과 판 채팅 단추 */
+.emote-toggle { position: relative; }
+.emote-toggle.has-unread::after, .res-corner.has-unread::after {
+  content: attr(data-unread); position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  display: grid; place-items: center; background: var(--gold); color: #1d1405; font-size: 12px; font-weight: 900; box-shadow: var(--hard);
+}
 
 /* 말풍선 */
 .bubble {
@@ -79,6 +85,7 @@
 }
 .bubble.is-on { display: flex; }
 .bubble-face { width: 34px; height: 34px; object-fit: contain; }
+.bubble-text { line-height: 1.35; overflow-wrap: anywhere; }
 .me-bubble { top: auto; bottom: calc(100% - 20px); left: clamp(80px, 6vw, 110px); border-radius: 14px 14px 4px 14px; }
 
 /* 탁자 */
@@ -202,6 +209,11 @@
 .sticker:hover { background: rgba(255, 255, 255, 0.08); }
 .sticker img { width: 40px; height: 40px; object-fit: contain; }
 .sticker small { font-size: 12px; color: var(--chalk); font-weight: 700; }
+/* 채팅이 되는 서버 — 스티커 아래 채팅 칸(기록 · 쓰는 칸) */
+.sticker-picker.has-chat { width: min(300px, calc(100vw - 24px)); }
+.sticker-picker.has-chat .sticker { width: auto; }
+.sticker-picker .chat { grid-column: 1 / -1; width: auto; margin-top: 4px; }
+.sticker-picker .chat-log { max-height: 112px; }
 
 /* 낸 카드 기록 */
 .history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 56vh; overflow: auto; }
@@ -330,6 +342,23 @@
   .unlock-card small { font-size: 10.5px; line-height: 1.2; }
 }
 .res-actions .btn { flex: 1; }
+/* 단추 바로 위 재대결 알림 줄(11-29) — 상대가 신청함(금빛 · 단추가 빛남) · 내가 신청함 · 상대가 나감 */
+/* 결과 판 오른쪽 위 채팅 단추 · 펴면 알림 줄 위에 채팅 칸(친구 대전, 11-29) */
+.res-corner {
+  position: absolute; top: 14px; right: 14px; z-index: 1; min-height: 36px; padding: 0 14px; border-radius: 12px; border: 1.5px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.04); color: var(--chalk); font-weight: 700; font-size: 14px; cursor: pointer;
+}
+.res-corner:hover { background: rgba(255, 255, 255, 0.1); }
+.result-panel .chat { width: 100%; flex: none; }
+.result-panel .chat-log { max-height: 96px; }
+.res-action-note {
+  margin: 0; padding: 9px 12px; border-radius: 12px; font-size: 14px; font-weight: 800; line-height: 1.4; white-space: pre-line;
+  background: rgba(255, 255, 255, 0.06); color: var(--chalk);
+}
+.res-action-note[data-tone="good"] { background: rgba(242, 181, 68, 0.16); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(242, 181, 68, 0.55); }
+.res-action-note[data-tone="warn"] { background: rgba(255, 143, 134, 0.1); color: #ff8f86; }
+.res-actions .btn.primary.is-call { animation: res-call 1.3s ease-in-out infinite; }
+@keyframes res-call { 0%, 100% { outline: 3px solid rgba(242, 181, 68, 0); outline-offset: 0; } 50% { outline: 3px solid rgba(242, 181, 68, 0.6); outline-offset: 4px; } }
 
 @media (max-width: 760px) {
   .game-top { padding-top: 8px; }

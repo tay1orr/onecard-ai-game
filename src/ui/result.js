@@ -19,7 +19,8 @@ function formatTime(ms) {
 const signed = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatNumber(Math.abs(Math.round(value)))}`;
 
 // box: { delta, multiplier, rarity, item } — AI 대전에서 고른 보상 상자(없으면 줄을 두지 않음)
-export function showResult({ host, won, delta = 0, bonus = false, box = null, profile, xpGained = 0, xpBefore = 0, unlocked = [], missions = [], missionPoints = 0, stats = {}, title, subtitle, primaryLabel = '다시 하기', onPrimary, onHome }) {
+// corner: { label, onClick } — 판 오른쪽 위 작은 단추(친구 대전 채팅, 11-29). 결과 화면에서는 승리 장면 막이 게임판을 덮어 채팅 단추를 못 눌렀다
+export function showResult({ host, won, delta = 0, bonus = false, box = null, profile, xpGained = 0, xpBefore = 0, unlocked = [], missions = [], missionPoints = 0, stats = {}, title, subtitle, primaryLabel = '다시 하기', onPrimary, onHome, corner = null }) {
   const rows = [
     { key: 'match', label: won ? '승리' : '패배', note: bonus && won ? '보너스판 2배' : '', value: delta },
     box ? { key: 'box', label: '보상 상자', note: `${RARITY_NAMES[box.rarity] || '일반'}${box.multiplier > 1 ? ` ×${box.multiplier}` : ''}`, rarity: box.rarity, value: box.delta, item: box.item } : null,
@@ -55,8 +56,13 @@ export function showResult({ host, won, delta = 0, bonus = false, box = null, pr
   const xpFill = h('i.xp-fill');
   const tierText = (tier) => (tier > 0 ? `시즌 패스 ${tier}단계` : '시즌 패스 1단계까지');
   const xpLabel = h('span.xp-label', {}, tierText(before.tier));
+  // 단추 바로 위 알림 줄 — 친구 대전 재대결(상대가 신청함 · 내가 신청함 · 상대가 나감)을 setAction 으로 바꿔 보인다(11-29)
+  const actionNote = h('p.res-action-note', { role: 'status', 'aria-live': 'polite', hidden: true });
+  const primaryButton = h('button.btn.primary', { type: 'button', onClick: () => { play('confirm'); onPrimary?.(); } }, primaryLabel);
+  const cornerButton = corner ? h('button.res-corner', { type: 'button', onClick: () => { play('click'); corner.onClick?.(); } }, corner.label) : null;
   // 내용은 판 안에서 스크롤되고 단추 줄은 늘 아래에 보인다(낮은 휴대폰 화면에서 아이템이 많으면 단추가 판 밖으로 밀렸다)
   const panel = h(`div.result-panel${won ? '.is-win' : '.is-lose'}`, { role: 'dialog', 'aria-label': won ? '승리 결과' : '패배 결과' },
+    cornerButton,
     h('div.res-body', {},
       h('div.res-head', {}, h('strong.res-title', {}, title || (won ? '승리' : '패배')), subtitle ? h('small.res-sub', {}, subtitle) : null),
       h('div.res-hero', { 'aria-label': `이번 판 합계 ${signed(total)}점` },
@@ -71,8 +77,9 @@ export function showResult({ host, won, delta = 0, bonus = false, box = null, pr
             h('span.unlock-from', { 'aria-hidden': 'true' }, h('img', { src: cut(BOX_ART, 's'), alt: '' }), '상자'), itemPreview(item), h('small', {}, item.name))
           : h('div.unlock-card', {}, itemPreview(item), h('small', {}, item.name)))))) : null,
       stats.time != null ? h('p.res-stats', {}, `걸린 시간 ${formatTime(stats.time)}, 낸 카드 ${stats.moves || 0}장`) : null),
+    actionNote,
     h('div.res-actions', {},
-      h('button.btn.primary', { type: 'button', onClick: () => { play('confirm'); onPrimary?.(); } }, primaryLabel),
+      primaryButton,
       h('button.btn.ghost', { type: 'button', onClick: () => { play('click'); onHome?.(); } }, '로비로')));
   host.append(panel);
   const reduced = settings.reduced();
@@ -126,5 +133,21 @@ export function showResult({ host, won, delta = 0, bonus = false, box = null, pr
   });
   // preventScroll — 휴대폰에서 판이 길면 맨 아래 단추로 포커스가 가며 판이 스크롤되어 점수가 잘렸다(11-24)
   setTimeout(() => panel.querySelector('.btn.primary')?.focus({ preventScroll: true }), 400);
-  return { el: panel, close: () => panel.remove() };
+  // label · note · tone(good = 상대가 기다림, 단추가 빛남 · wait · warn) · hidden(단추 숨김)
+  const setAction = ({ label, note = '', tone = '', hidden = false } = {}) => {
+    if (label) primaryButton.textContent = label;
+    primaryButton.hidden = hidden;
+    primaryButton.classList.toggle('is-call', tone === 'good' && !reduced);
+    actionNote.textContent = note;
+    actionNote.hidden = !note;
+    actionNote.dataset.tone = tone;
+    if (note && !reduced) gsap.fromTo(actionNote, { y: 6, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: 'back.out(2)' });
+  };
+  // 알림 줄 위에 칸 하나를 펴고 접는다(친구 대전 채팅 칸) — 내용 칸이 그만큼 줄고 스크롤된다
+  const toggleAside = (el) => {
+    if (el.parentElement === panel) { el.remove(); return false; }
+    panel.insertBefore(el, actionNote);
+    return true;
+  };
+  return { el: panel, close: () => panel.remove(), setAction, cornerButton, toggleAside };
 }

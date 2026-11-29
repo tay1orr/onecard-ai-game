@@ -38,9 +38,10 @@ export function veteranBonus(games = 0) {
   return Math.min(VETERAN_MAX, 1 + Math.floor(played / VETERAN_STEP) * 0.1);
 }
 
-export function boxBase({ won, level = 1, bonus = false, games = 0 }) {
-  const reward = WIN_REWARDS[Math.min(AI_LEVEL_COUNT, Math.max(1, Math.floor(Number(level) || 1)))];
-  return reward * (won ? BOX_SHARE.win : BOX_SHARE.lose) * (bonus ? 2 : 1) * veteranBonus(games);
+// reward — 그 판 승리 점수를 직접 줄 때(친구 대전: 상대 점수의 별로 정한 승리 점수, 11-29). 없으면 AI 난이도 단계의 승리 점수
+export function boxBase({ won, level = 1, reward = null, bonus = false, games = 0 }) {
+  const win = reward ?? WIN_REWARDS[Math.min(AI_LEVEL_COUNT, Math.max(1, Math.floor(Number(level) || 1)))];
+  return win * (won ? BOX_SHARE.win : BOX_SHARE.lose) * (bonus ? 2 : 1) * veteranBonus(games);
 }
 
 const roundTen = (value) => Math.max(10, Math.round(value / 10) * 10);
@@ -58,8 +59,8 @@ function weighted(list, weightOf, random) {
 
 // 상자 셋 — [{ slot, base, multiplier, amount, rarity, itemId }]
 // amount = base × multiplier(늘 있음). itemId 는 가끔(이미 가진 것 · 같은 판의 다른 상자와 겹치는 것은 빼고)
-export function rollRewardBoxes({ won, level = 1, bonus = false, games = 0, owned = [] } = {}, random = Math.random) {
-  const base = boxBase({ won, level, bonus, games });
+export function rollRewardBoxes({ won, level = 1, reward = null, bonus = false, games = 0, owned = [] } = {}, random = Math.random) {
+  const base = boxBase({ won, level, reward, bonus, games });
   const ownedSet = new Set(owned);
   const used = new Set();
   const chance = won ? BOX_ITEM_CHANCE.win : BOX_ITEM_CHANCE.lose;

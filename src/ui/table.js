@@ -49,11 +49,12 @@ export function createTable({ mode = 'ai', onPlay, onDraw, onPileTap, onExit, on
   const rivalStatus = h('span.who-status', {}, '');
   const rivalPortrait = h('div.portrait', {}, h('div.portrait-disc'), rivalImg);
   const rivalHand = h('div.rival-hand', { 'aria-label': '상대 카드' });
+  const emoteToggle = mode === 'online' || onEmoteToggle ? h('button.emote-toggle', { type: 'button', 'aria-label': '반응 보내기', onClick: () => onEmoteToggle?.() }, '반응') : null;
   const rivalZone = h('section.zone.rival-zone', { 'aria-label': '상대' },
     h('div.who', {}, rivalPortrait, h('div.who-text', {}, h('div.who-line', {}, rivalName, rivalStars), rivalStatus), h('div.who-count', {}, rivalCount, h('small', {}, '장'))),
     rivalBubble,
     rivalHand,
-    mode === 'online' || onEmoteToggle ? h('button.emote-toggle', { type: 'button', 'aria-label': '반응 보내기', onClick: () => onEmoteToggle?.() }, '반응') : null,
+    emoteToggle,
   );
 
   // ── 탁자
@@ -411,7 +412,7 @@ export function createTable({ mode = 'ai', onPlay, onDraw, onPileTap, onExit, on
   // ── 바깥에서 부르는 것
   const api = {
     root, fxLayer, flyLayer, felt, sceneProps, toysLayer, deck, pile, hand, rivalZone, meZone, rivalPortrait, rivalBubble, meBubble,
-    rivalImg, meImg,
+    rivalImg, meImg, emoteToggle,
     setMatch({ title, sub, bonus }) {
       matchTitle.textContent = title || '';
       matchSub.textContent = sub || '';

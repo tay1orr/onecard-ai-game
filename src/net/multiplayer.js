@@ -12,11 +12,13 @@ const ACTIVE_ROOM_KEY = 'onecard-active-room-v1';
 const PRESENCE_WINDOW_MS = 35000;
 
 export class MultiplayerClient {
-  constructor({ onView, onConnection, onEmote, onPresence }) {
+  constructor({ onView, onConnection, onEmote, onChat, onPresence, onGone }) {
     this.onView = onView;
     this.onConnection = onConnection;
     this.onEmote = onEmote;
+    this.onChat = onChat;
     this.onPresence = onPresence;
+    this.onGone = onGone;
     this.supabase = null;
     this.roomId = null;
     this.view = null;
@@ -40,18 +42,20 @@ export class MultiplayerClient {
     this.onConnection?.('connected');
   }
 
-  async createRoom(nickname, rating = 0, cardBack = 'back-classic') {
+  async createRoom(nickname, rating = 0, cardBack = 'back-classic', avatar = null) {
     const view = await this.rpc('onecard_create_room', { p_nickname: nickname });
     await this.attachRoom(view);
     await this.setRating(rating);
-    return this.setCardBack(cardBack);
+    await this.setCardBack(cardBack);
+    return this.setAvatar(avatar);
   }
 
-  async joinRoom(code, nickname, rating = 0, cardBack = 'back-classic') {
+  async joinRoom(code, nickname, rating = 0, cardBack = 'back-classic', avatar = null) {
     const view = await this.rpc('onecard_join_room', { p_code: code, p_nickname: nickname });
     await this.attachRoom(view);
     await this.setRating(rating);
-    return this.setCardBack(cardBack);
+    await this.setCardBack(cardBack);
+    return this.setAvatar(avatar);
   }
 
   rollDice() { return this.updateFromRpc('onecard_roll_dice', { p_room_id: this.roomId }); }
@@ -59,6 +63,8 @@ export class MultiplayerClient {
   requestRematch() { return this.updateFromRpc('onecard_request_rematch', { p_room_id: this.roomId }); }
   getHistory() { return this.rpc('onecard_get_history', { p_room_id: this.roomId }); }
   sendEmote(emote) { return this.rpc('onecard_send_emote', { p_room_id: this.roomId, p_emote: emote }); }
+  // 채팅 한 줄 — 서버가 다듬은 글과 사건 번호를 돌려준다({ id, actorSeat, text }, 11-29 SQL)
+  sendChat(text) { return this.rpc('onecard_send_chat', { p_room_id: this.roomId, p_text: text }); }
 
   playCard(cardId, chosenSuit = null) {
     return this.updateFromRpc('onecard_play_card', {
@@ -81,7 +87,14 @@ export class MultiplayerClient {
     return this.updateFromRpc('onecard_set_card_back', { p_room_id: this.roomId, p_card_back: cardBack });
   }
 
-  async restoreRoom(rating = 0, cardBack = 'back-classic') {
+  // 내 캐릭터 — 상대 화면에도 내가 장착한 캐릭터로 보이게(11-29). 그 SQL 을 넣기 전 서버에는 이 함수가 없어 조용히 넘어간다
+  // (그때 상대 화면은 예전처럼 닉네임으로 정한 모습)
+  async setAvatar(avatar) {
+    if (!avatar) return this.view;
+    try { return await this.updateFromRpc('onecard_set_avatar', { p_room_id: this.roomId, p_avatar: avatar }); } catch { return this.view; }
+  }
+
+  async restoreRoom(rating = 0, cardBack = 'back-classic', avatar = null) {
     let saved;
     try { saved = JSON.parse(localStorage.getItem(ACTIVE_ROOM_KEY) || 'null'); } catch { saved = null; }
     if (!saved?.roomId) return null;
@@ -89,7 +102,8 @@ export class MultiplayerClient {
       const view = await this.rpc('onecard_get_view', { p_room_id: saved.roomId });
       await this.attachRoom(view);
       await this.setRating(rating);
-      return this.setCardBack(cardBack);
+      await this.setCardBack(cardBack);
+      return await this.setAvatar(avatar);
     } catch {
       try { localStorage.removeItem(ACTIVE_ROOM_KEY); } catch { /* 저장소가 막혀 있을 수 있다 */ }
       return null;
@@ -111,9 +125,15 @@ export class MultiplayerClient {
       this.refreshing = false;
       if (this.refreshAgain) {
         this.refreshAgain = false;
-        this.refresh().catch(() => this.onConnection?.('reconnecting'));
+        this.refresh().catch((error) => this.lost(error));
       }
     }
+  }
+
+  // 판을 못 받음 — 방이 없어졌으면(방장이 대기실 · 결과 화면에서 나가면 서버가 방을 지운다) 다시 잇기를 기다리지 않고 알린다(11-29)
+  lost(error) {
+    if (this.roomId && String(error?.message || '').includes('ROOM_NOT_FOUND')) this.onGone?.();
+    else this.onConnection?.('reconnecting');
   }
 
   acceptView(view) {
@@ -132,13 +152,15 @@ export class MultiplayerClient {
     }
     const version = Number(row?.version);
     if (Number.isFinite(version) && this.view && version <= Number(this.view.version)) return;
-    this.refresh().catch(() => this.onConnection?.('reconnecting'));
+    this.refresh().catch((error) => this.lost(error));
   }
 
   handleEventInsert(payload) {
     const row = payload?.new;
     if (row?.event_type === 'emote') {
       this.onEmote?.({ id: row.id, actorSeat: row.actor_seat, payload: row.payload || {} });
+    } else if (row?.event_type === 'chat' && row.payload?.text) {
+      this.onChat?.({ id: row.id, actorSeat: row.actor_seat, text: String(row.payload.text) });
     }
   }
 
@@ -175,7 +197,7 @@ export class MultiplayerClient {
         if (status === 'SUBSCRIBED') this.refresh().catch(() => {});
       });
     this.heartbeat = setInterval(() => {
-      this.rpc('onecard_ping', { p_room_id: this.roomId }).catch(() => this.onConnection?.('reconnecting'));
+      this.rpc('onecard_ping', { p_room_id: this.roomId }).catch((error) => this.lost(error));
     }, 15000);
     this.presenceTimer = setInterval(() => this.emitPresence(), 5000);
   }

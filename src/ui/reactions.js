@@ -22,6 +22,15 @@ export function stickerPicker({ onPick }) {
   return panel;
 }
 
+// 채팅 한 줄 — 스티커와 같은 말풍선에 글만(11-29). 읽을 시간을 글 길이만큼(2.2초 + 글자당 0.08초, 6초까지)
+export function showSay(bubble, text) {
+  bubble.replaceChildren(h('span.bubble-text', {}, text));
+  bubble.classList.add('is-on');
+  gsap.fromTo(bubble, { scale: 0.6, opacity: 0, y: 10 }, { scale: 1, opacity: 1, y: 0, duration: 0.3, ease: 'back.out(2.4)' });
+  clearTimeout(bubble._timer);
+  bubble._timer = setTimeout(() => gsap.to(bubble, { opacity: 0, duration: 0.25, onComplete: () => bubble.classList.remove('is-on') }), Math.min(6000, 2200 + text.length * 80));
+}
+
 export function showSticker(bubble, key) {
   const sticker = stickerByKey(key);
   if (!sticker) return;

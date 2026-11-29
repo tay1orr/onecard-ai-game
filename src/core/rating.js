@@ -52,6 +52,8 @@ export const LOSS_PENALTY = -50;
 export const LOSS_PENALTIES = Object.freeze({ 9: -60, 10: -70, 11: -80, 12: -90, 13: -100, 14: -110, 15: -120, 16: -130, 17: -140, 18: -140, 19: -150, 20: -160 });
 // 친구 대전 승리 점수 — 상대 점수의 별(★1~★5, 서로 점수 몰아주기 막기로 ★5 까지). 옛 125 · 180 · 250 · 340 · 500 에서 20% 올림
 export const FRIEND_WIN_REWARDS = Object.freeze({ 1: 150, 2: 220, 3: 300, 4: 410, 5: 600 });
+// 친구 대전 승리 점수 — 판 점수와 보상 상자 기본 점수(11-29)가 함께 쓴다
+export const friendWinReward = (opponentStars) => FRIEND_WIN_REWARDS[Math.min(5, Math.max(1, safeInteger(opponentStars, 1)))];
 
 // 점수대별로 만나는 AI 난이도(단계: %) — 옛 ★1~★8 표를 20단계로 펴되 점수대마다 판당 기대 점수(판 + 상자)는 옛 표와 같게 맞췄다
 // (가운데 단계 둘레로 3~5가지, 계산은 tests/economy-sim.mjs 의 가정 승률로). 5만 점 아래(학생 점수대)는 옛 표처럼 카드를 세는 AI(9단계부터 섞임)가 안 나오게 8단계까지.
@@ -195,7 +197,7 @@ export function recordMatchResult({ won, opponentLevel = 1, opponentStars = 1, m
   if (profile.awardedMatchIds.includes(id)) return { profile, delta: 0, duplicate: true };
 
   const bonusMultiplier = Math.max(1, Math.min(BONUS_MATCH_MULTIPLIER, safeInteger(requestedMultiplier, 1)));
-  const baseDelta = friend ? (won ? FRIEND_WIN_REWARDS[friendStars] : LOSS_PENALTY) : (won ? WIN_REWARDS[level] : lossForLevel(level));
+  const baseDelta = friend ? (won ? friendWinReward(friendStars) : LOSS_PENALTY) : (won ? WIN_REWARDS[level] : lossForLevel(level));
   const requestedDelta = won ? baseDelta * bonusMultiplier : baseDelta;
   const previousPoints = profile.points;
   const previousPeak = profile.peakPoints;

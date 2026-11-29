@@ -282,6 +282,9 @@ const { BOX_ITEMS } = await import('../src/core/cosmetics.js');
 const seeded = (seed) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 check(Object.entries(WIN_REWARDS).every(([level, reward]) => Math.abs(boxBase({ won: true, level: Number(level) }) - reward * BOX_SHARE.win) < 1e-9), '상자 기본 점수는 그 단계 승리 보상에 비례해야 함(보상이 20% 오르면 상자도 함께)');
 check(boxBase({ won: true, level: 15 }) > boxBase({ won: false, level: 15 }) && boxBase({ won: false, level: 15 }) > 0 && Math.abs(boxBase({ won: true, level: 15, bonus: true }) - 2 * boxBase({ won: true, level: 15 })) < 1e-9, '이기면 더 크고, 져도 점수가 있고, 보너스판은 두 배');
+// 친구 대전 상자(11-29) — 기본 점수는 그 친구를 이기면 받는 점수(★5 까지)의 몫, AI 난이도 단계와 상관없음
+check(Object.values(FRIEND_WIN_REWARDS).every((reward) => Math.abs(boxBase({ won: true, reward }) - reward * BOX_SHARE.win) < 1e-9 && Math.abs(boxBase({ won: false, reward }) - reward * BOX_SHARE.lose) < 1e-9), '친구 대전 상자 기본 점수 = 친구 승리 점수 × 몫(이기면 34% · 지면 15%)');
+check(rollRewardBoxes({ won: true, reward: FRIEND_WIN_REWARDS[5], level: 20 }, () => 0.5).every((box) => box.base === Math.round(FRIEND_WIN_REWARDS[5] * BOX_SHARE.win / 10) * 10), '친구 대전 상자는 주어진 승리 점수로(AI 20단계 보상이 아니라)');
 // 11-27 선생님 「상자에서 배율이나 아이템이 약간 더 자주」 — ×2 이상 66% → 72%, 아이템 15% · 6% → 20% · 8%
 const { BOX_ITEM_CHANCE } = await import('../src/core/reward-box.js');
 const multiplierShare = (min) => BOX_MULTIPLIERS.filter((entry) => entry.x >= min).reduce((sum, entry) => sum + entry.weight, 0);

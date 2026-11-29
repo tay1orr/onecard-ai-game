@@ -4,9 +4,10 @@ import { h, formatNumber, wait, josa } from './dom.js';
 import { MultiplayerClient } from '../net/multiplayer.js';
 import { getSeatView, isMyTurn, normalizeRoomCode, validateNickname, validateRoomCode } from '../net/multiplayer-helpers.js';
 import { isSupabaseConfigured } from '../net/config.js';
-import { loadPlayerProfile, playerStarsForPoints, recordMatchResult } from '../core/rating.js';
+import { claimRewardBox, friendWinReward, loadPlayerProfile, playerStarsForPoints, recordMatchResult } from '../core/rating.js';
 import { rankForPoints } from '../core/rank.js';
-import { applyMissionEvents, missionEventsForCard } from '../core/missions.js';
+import { rollRewardBoxes, veteranBonus } from '../core/reward-box.js';
+import { applyMissionEvents, missionEventsForCard, mergeUnlockedItems } from '../core/missions.js';
 import { cosmeticById, DEFAULT_EQUIPPED } from '../core/cosmetics.js';
 import { onlineLook } from '../data/characters.js';
 import { cut } from '../data/assets.js';
@@ -17,10 +18,12 @@ import { applyEquipped, backVars, lookFor } from './look-apply.js';
 import { mountToys } from './toys.js';
 import { pickSuit, playHint, blockedReason } from './play-ui.js';
 import { showResult } from './result.js';
+import { openRewardBoxes } from './reward-boxes.js';
 import { rankBadge, showRankUp } from './rank.js';
 import { setMusicScene } from './music.js';
 import { confirmModal, toast } from './modal.js';
-import { stickerPicker, showSticker } from './reactions.js';
+import { stickerPicker, showSticker, showSay } from './reactions.js';
+import { createChat } from './chat.js';
 import { rollDie } from './intro.js';
 import { settings } from './settings.js';
 import { play } from './sound.js';
@@ -36,6 +39,9 @@ const ERRORS = {
   SUPABASE_NOT_CONFIGURED: '온라인 서버 설정이 없어요.',
   EMOTE_RATE_LIMIT: '반응은 잠깐 쉬었다가 다시 보내 주세요.',
   EMOTE_NOT_AVAILABLE: '게임을 시작한 뒤에 반응을 보낼 수 있어요.',
+  CHAT_RATE_LIMIT: '조금 천천히 보내 주세요.',
+  CHAT_EMPTY: '보낼 말을 적어 주세요.',
+  WAITING_FOR_GUEST: '친구가 들어온 뒤에 할 수 있어요.',
 };
 const friendly = (message = '') => {
   if (/Failed to fetch|NetworkError|ERR_|network/i.test(message)) return '온라인 서버에 닿지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
@@ -43,6 +49,14 @@ const friendly = (message = '') => {
 };
 const ACTIVE_ROOM_KEY = 'onecard-active-room-v1';
 const hasActiveRoom = () => { try { return Boolean(JSON.parse(localStorage.getItem(ACTIVE_ROOM_KEY) || 'null')?.roomId); } catch { return false; } };
+
+// 상대 모습 — 상대가 장착한 캐릭터(11-29 SQL 을 넣은 서버가 알려 줌). 모르는 캐릭터이거나 SQL 전이면 예전처럼 닉네임으로 정한 모습
+// (11-29 선생님 「상대방이 보는 내 캐릭터와 실제 내 캐릭터가 다름」 — 서버가 캐릭터를 몰라 늘 닉네임으로 골랐다)
+function lookOf(player) {
+  const look = onlineLook(player?.nickname || '');
+  const item = cosmeticById(player?.avatar);
+  return item?.slot === 'avatar' && item.portrait ? { ...look, portrait: item.portrait } : look;
+}
 
 function isPlayableOnline(card, view) {
   if (view.attackCount > 0) return view.topCard.rank === 'JOKER' ? card.rank === 'JOKER' : ['2', 'A', 'JOKER'].includes(card.rank);
@@ -68,12 +82,19 @@ export function startOnline({ host, onExit, openRules }) {
   let diceOverlay = null;
   let presence = { host: true, guest: true };
   let closed = false; // 방을 나간 뒤 늦게 도착한 판은 그리지 않는다(로비 위에 판이 다시 그려지거나 결과가 기록되지 않게)
+  let chat = null; // 채팅 칸 하나 — 대기실 · 채팅 창으로 옮겨 붙인다(11-29 SQL 을 넣은 서버에서만 만든다)
+  let unread = 0;
+  let roomGone = false; // 방장이 나가 서버가 방을 지움
+  let opponentLeft = false; // 게임 중에 상대가 나감(이번 판 결과 판까지)
 
   const client = new MultiplayerClient({
     onView: (view) => { if (!closed) director.run(() => applyView(view)); },
     onConnection: (state) => renderConnection(state),
     onEmote: (event) => handleEmote(event),
+    onChat: (message) => showChat(message),
     onPresence: (next) => { presence = next; renderPresence(); },
+    // 방이 없어짐 — 판 연출 · 상자 고르기가 끝난 뒤에 알린다(판 받기와 같은 순서표)
+    onGone: () => { if (!closed) director.run(() => handleGone()); },
   });
 
   // ── 들어가기 화면
@@ -102,7 +123,7 @@ export function startOnline({ host, onExit, openRules }) {
     entryError.textContent = ERRORS.SUPABASE_NOT_CONFIGURED;
   } else if (hasActiveRoom()) {
     client.connect()
-      .then(() => client.restoreRoom(profile.points, profile.equipped.cardBack))
+      .then(() => client.restoreRoom(profile.points, profile.equipped.cardBack, avatar.id))
       .catch((error) => { entryError.textContent = friendly(error.message); renderConnection('reconnecting'); })
       .finally(() => { createButton.disabled = false; joinButton.disabled = false; });
   } else {
@@ -124,8 +145,8 @@ export function startOnline({ host, onExit, openRules }) {
     entryError.textContent = '';
     try {
       await client.connect();
-      if (mode === 'create') await client.createRoom(name, profile.points, profile.equipped.cardBack);
-      else await client.joinRoom(code, name, profile.points, profile.equipped.cardBack);
+      if (mode === 'create') await client.createRoom(name, profile.points, profile.equipped.cardBack, avatar.id);
+      else await client.joinRoom(code, name, profile.points, profile.equipped.cardBack, avatar.id);
       play('confirm');
     } catch (error) {
       entryError.textContent = friendly(error.message);
@@ -140,28 +161,39 @@ export function startOnline({ host, onExit, openRules }) {
 
   // ── 대기실
   let roomEl = null;
+  let roomMain = null;
   function renderRoom(view) {
     const { mine, opponent } = getSeatView(view);
     // 단계 그림 · 점수 · 준비를 줄마다 따로 — 한 줄에 넣었더니 휴대폰에서 줄이 꺾이고, 그림이 캐릭터 그림 크기(84px)로 커져 칸 밖으로 넘쳤다(11-27)
     const seat = (player, label, me) => h(`div.seat${player?.ready ? '.is-ready' : ''}${me ? '.is-me' : ''}`, {},
-      h('img.seat-art', { src: cut(me ? avatar.portrait : onlineLook(player?.nickname || '').portrait), alt: '' }),
+      h('img.seat-art', { src: cut(me ? avatar.portrait : lookOf(player).portrait), alt: '' }),
       h('b.seat-name', {}, player?.nickname || '친구를 기다리는 중'),
       ...(player
         ? [h('span.seat-rank', {}, rankBadge(player.rating || 0)), h('small', {}, `${formatNumber(player.rating || 0)}점`), h('span.seat-state', {}, player.ready ? '준비 완료' : '준비 전')]
         : [h('small', {}, '방 코드를 알려 주세요')]),
       h('span.seat-label', {}, label));
     const readyButton = h('button.btn.primary', { type: 'button', disabled: !opponent, onClick: () => run(() => client.setReady()) }, mine?.ready ? '준비 취소' : opponent ? '준비 완료' : '친구를 기다려요');
-    const next = h('section.room', { 'aria-label': '대기실' },
-      h('header.page-top', {},
-        h('button.icon-btn', { type: 'button', 'aria-label': '방 나가기', onClick: () => leave(), html: '<svg viewBox="0 0 24 24"><path d="M14.5 5 8 12l6.5 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' }),
-        h('h1.page-title', {}, '대기실'), pill),
-      h('div.room-body', {},
-        h('button.room-code', { type: 'button', 'aria-label': `방 코드 ${view.code}, 눌러서 복사`, onClick: (event) => copyCode(view.code, event.currentTarget) }, ...view.code.split('').map((char) => h('b', {}, char)), h('small', {}, '눌러서 복사')),
-        h('div.seats', {}, seat(view.host, '방장', view.mySeat === 0), h('b.seats-vs', {}, 'VS'), seat(view.guest, '손님', view.mySeat === 1)),
-        h('p.room-score', {}, `이 방 전적 ${view.host?.wins ?? 0} : ${view.guest?.wins ?? 0}`),
-        readyButton));
-    if (roomEl) roomEl.replaceWith(next); else host.replaceChildren(next);
-    roomEl = next;
+    // 판이 올 때마다 바뀌는 칸(코드 · 자리 · 전적 · 준비)만 다시 그린다 — 채팅 칸은 그대로 두어 쓰던 글이 날아가지 않게(11-29)
+    const main = h('div.room-main', {},
+      h('button.room-code', { type: 'button', 'aria-label': `방 코드 ${view.code}, 눌러서 복사`, onClick: (event) => copyCode(view.code, event.currentTarget) }, ...view.code.split('').map((char) => h('b', {}, char)), h('small', {}, '눌러서 복사')),
+      h('div.seats', {}, seat(view.host, '방장', view.mySeat === 0), h('b.seats-vs', {}, 'VS'), seat(view.guest, '손님', view.mySeat === 1)),
+      h('p.room-score', {}, `이 방 전적 ${view.host?.wins ?? 0} : ${view.guest?.wins ?? 0}`),
+      readyButton);
+    if (roomEl) roomMain.replaceWith(main);
+    else {
+      roomEl = h('section.room', { 'aria-label': '대기실' },
+        h('header.page-top', {},
+          h('button.icon-btn', { type: 'button', 'aria-label': '방 나가기', onClick: () => leave(), html: '<svg viewBox="0 0 24 24"><path d="M14.5 5 8 12l6.5 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' }),
+          h('h1.page-title', {}, '대기실'), pill),
+        h('div.room-body', {}, main));
+      host.replaceChildren(roomEl);
+    }
+    roomMain = main;
+    // 채팅은 친구가 들어와 있을 때만
+    const body = roomEl.querySelector('.room-body');
+    if (chat && opponent) {
+      if (chat.el.parentElement !== body) { body.append(chat.el); chat.scrollEnd(); }
+    } else if (chat?.el.parentElement === body) chat.el.remove();
   }
 
   async function copyCode(code, anchor) {
@@ -195,9 +227,10 @@ export function startOnline({ host, onExit, openRules }) {
     table.looks = looks;
     table.root.addEventListener('pointerdown', (event) => { if (event.target.closest('.fx-layer') && director.busy()) director.skip(); });
     const { opponent } = getSeatView(view);
-    const look = onlineLook(opponent?.nickname || '');
+    const look = lookOf(opponent);
     table.setRival({ name: opponent?.nickname || '상대', rankPoints: opponent?.rating || 0, color: look.color, portrait: look.portrait, status: '' });
     table.setMe({ name: getSeatView(view).mine?.nickname || '나', portrait: avatar.portrait, points: profile.points, color: '#f2b544' });
+    labelChatToggle();
   }
 
   function syncTable(view) {
@@ -271,7 +304,11 @@ export function startOnline({ host, onExit, openRules }) {
     if (closed) return undefined;
     const previous = applied;
     applied = view;
+    ensureChat(view);
     if (view.status === 'waiting') {
+      // 결과 판을 보는 동안 상대가 나감(손님이 나가면 방이 대기실로 돌아간다) — 판을 걷지 않고 판에 알린다.
+      // 상자 · 점수를 보던 중에 화면이 대기실로 바뀌지 않게, 대기실은 「대기실로」를 누르면(11-29)
+      if (resultPanel) { syncRematch(view); return undefined; }
       closeResult();
       dropDice();
       return renderRoom(view);
@@ -289,6 +326,7 @@ export function startOnline({ host, onExit, openRules }) {
       return undefined;
     }
     if (view.status === 'playing' && (!previous || previous.status !== 'playing') && !table?.dealt) {
+      opponentLeft = false;
       setMusicScene('game');
       await finishDice(view);
       ensureTable(view);
@@ -309,7 +347,10 @@ export function startOnline({ host, onExit, openRules }) {
       await animateEvent(event, view, previous);
     }
     syncTable(view);
-    if (view.status === 'finished') await showFinished(view);
+    if (view.status === 'finished') {
+      await showFinished(view);
+      syncRematch(view);
+    }
     return undefined;
   }
 
@@ -344,6 +385,7 @@ export function startOnline({ host, onExit, openRules }) {
       }
       if (event.payload.penalty) await fx.penalty({ zone: mine ? table.meZone : table.rivalZone, count: event.payload.count, mine });
     } else if (event.eventType === 'left' && !mine) {
+      opponentLeft = true;
       toast('상대가 방을 나갔어요', { tone: 'warn' });
     }
     if (previous && previous.status === 'playing' && view.status === 'playing') table.setTop(view.topCard);
@@ -354,18 +396,19 @@ export function startOnline({ host, onExit, openRules }) {
     if (resultKey === key) return;
     resultKey = key;
     setMusicScene(null); // 승리 · 패배 잔음악이 들리게(재대결 판이 시작되면 다시 대전 곡)
-    const { mine, opponent } = getSeatView(view);
+    closeStickers(); // 판이 끝나면 열린 채팅 · 반응 창을 닫는다(승리 장면 · 상자 위에 떠 있지 않게)
+    const { opponent } = getSeatView(view);
     const won = view.winnerSeat === view.mySeat;
+    const opponentStars = playerStarsForPoints(opponent?.rating || 0);
+    const bonus = (view.bonusMultiplier || 1) > 1;
     const before = loadPlayerProfile();
     const xpBefore = before.seasonXp;
-    const rating = recordMatchResult({ won, opponentStars: playerStarsForPoints(opponent?.rating || 0), mode: 'multi', matchId: key, bonusMultiplier: view.bonusMultiplier || 1 });
+    const rating = recordMatchResult({ won, opponentStars, mode: 'multi', matchId: key, bonusMultiplier: view.bonusMultiplier || 1 });
     applyMissionEvents([
       { id: `${key}:mission:game`, type: 'game', mode: 'multi' },
-      ...(won ? [{ id: `${key}:mission:win`, type: 'win', mode: 'multi', opponentStars: playerStarsForPoints(opponent?.rating || 0) }] : []),
+      ...(won ? [{ id: `${key}:mission:win`, type: 'win', mode: 'multi', opponentStars }] : []),
     ]);
-    const after = loadPlayerProfile();
-    if (!rating.duplicate) client.setRating(after.points).catch(() => {});
-    const look = onlineLook(opponent?.nickname || '');
+    const look = lookOf(opponent);
     finale?.finish();
     finale = won
       ? fx.victory({
@@ -378,16 +421,70 @@ export function startOnline({ host, onExit, openRules }) {
       })
       : fx.defeat({ rival: { name: opponent?.nickname || '상대', portrait: look.portrait }, portrait: table.rivalPortrait });
     await finale.timeline;
+    // 보상 상자 — AI 대전처럼 셋 중 하나를 골라 연다(11-29 선생님 「친구 대전은 끝나고 상자가 안 나옴」).
+    // 기본 점수는 이 친구를 이기면 받는 점수(상대 점수의 별, ★5 까지)의 몫. 같은 판을 다시 받으면(새로 고침) 상자는 다시 안 나온다
+    let box = null;
+    let claim = null;
+    if (!rating.duplicate) {
+      const beforeBox = loadPlayerProfile();
+      const boxes = rollRewardBoxes({ won, reward: friendWinReward(opponentStars), bonus, games: beforeBox.games, owned: beforeBox.boxItems });
+      const picked = await openRewardBoxes({ host: table.root, boxes, won, veteran: veteranBonus(beforeBox.games), games: beforeBox.games });
+      claim = claimRewardBox({ matchId: key, box: picked });
+      if (!claim.duplicate) box = { delta: claim.delta, multiplier: claim.multiplier, rarity: picked?.rarity, item: claim.item };
+    }
+    const after = loadPlayerProfile();
+    if (!rating.duplicate) client.setRating(after.points).catch(() => {});
     if (!rating.duplicate) await showRankUp({ host: table.root, from: rankForPoints(before.points), to: rankForPoints(after.points), points: after.points });
     resultPanel = showResult({
-      host: table.root, won, delta: rating.delta || 0, bonus: (view.bonusMultiplier || 1) > 1, profile: after,
-      xpGained: after.seasonXp - xpBefore, xpBefore, unlocked: rating.unlockedItems || [],
+      host: table.root, won, delta: rating.delta || 0, bonus, box, profile: after,
+      xpGained: after.seasonXp - xpBefore, xpBefore, unlocked: mergeUnlockedItems(rating.unlockedItems || [], claim?.unlockedItems || []),
       subtitle: `이 방 전적 ${view.host?.wins ?? 0} : ${view.guest?.wins ?? 0}`,
-      primaryLabel: mine?.ready ? '재대결 신청 취소' : '재대결 신청',
-      onPrimary: () => run(() => client.requestRematch()),
+      primaryLabel: '재대결 신청',
+      onPrimary: () => (resultPanel?.rematch === 'room' ? goRoom() : run(() => client.requestRematch())),
       onHome: () => leave(true),
+      corner: chat ? { label: '채팅', onClick: () => toggleResultChat() } : null,
     });
-    resultPanel.scene = scene;
+    setUnread(unread); // 상자를 고르는 동안 온 말이 있으면 결과 판 채팅 단추에도 숫자
+    resultPanel.scene = finale; // 판을 걷을 때 승리 · 패배 장면도 함께 멈춘다(전에는 없는 이름 scene 이라 여기서 오류가 났다)
+  }
+
+  // ── 재대결 — 결과 판의 단추 · 알림 줄을 서버 판에 맞춘다(11-29 선생님 「재대결 신청을 알아보기 힘듦」).
+  // 전에는 결과 판을 한 번 그린 뒤로 그대로라, 내가 신청해도 단추 이름이 안 바뀌고(한 번 더 누르면 신청이 꺼졌다)
+  // 상대가 신청해도 아무 표시가 없었다. 상대가 나가도 단추가 그대로였다
+  function syncRematch(view) {
+    if (!resultPanel || !view) return;
+    const { mine, opponent } = getSeatView(view);
+    const name = opponent?.nickname || '상대';
+    const state = roomGone || opponentLeft ? 'left'
+      : view.status === 'waiting' || !opponent ? 'room'
+        : mine?.ready ? 'mine'
+          : opponent.ready ? 'theirs' : 'open';
+    if (resultPanel.rematch === state) return;
+    resultPanel.rematch = state;
+    resultPanel.setAction({
+      open: { label: '재대결 신청' },
+      mine: { label: '재대결 신청 취소', note: `재대결을 신청했어요.\n${josa(name, '이/가')} 받으면 바로 시작해요`, tone: 'wait' },
+      theirs: { label: '재대결 받기', note: `${josa(name, '이/가')} 재대결을 신청했어요`, tone: 'good' },
+      room: { label: '대기실로', note: '상대가 방을 나갔어요.\n대기실에서 같은 방 코드로 새 친구를 기다릴 수 있어요', tone: 'warn' },
+      left: { note: '상대가 방을 나갔어요', tone: 'warn', hidden: true },
+    }[state]);
+    if (state === 'theirs') play('pluck', { rate: 1.2, volume: 0.7 });
+  }
+
+  // 상대가 나간 뒤 대기실로 — 같은 방 코드로 다시 친구를 기다린다
+  function goRoom() {
+    if (!applied || applied.status !== 'waiting') return;
+    cleanupTable();
+    renderRoom(applied);
+  }
+
+  // 방이 없어짐(방장이 대기실 · 결과 화면에서 나가면 서버가 방을 지운다) — 결과 판이면 판에 알리고, 아니면 알린 뒤 로비로
+  function handleGone() {
+    if (closed || roomGone) return;
+    roomGone = true;
+    if (resultPanel) { syncRematch(applied); return; }
+    toast('상대가 방을 나갔어요', { tone: 'warn' });
+    setTimeout(() => leave(true), 0);
   }
 
   function closeResult() {
@@ -479,11 +576,79 @@ export function startOnline({ host, onExit, openRules }) {
     diceOverlay = null;
   }
 
-  // ── 스티커
+  // ── 스티커 · 채팅 — 채팅이 되는 서버면 반응 단추가 채팅 단추가 되고, 창에 스티커와 채팅 칸이 함께 있다
   function toggleStickers() {
-    if (stickerPanel) { stickerPanel.remove(); stickerPanel = null; return; }
-    stickerPanel = stickerPicker({ onPick: (key) => { stickerPanel?.remove(); stickerPanel = null; run(() => client.sendEmote(key)); } });
+    if (stickerPanel) { closeStickers(); return; }
+    stickerPanel = stickerPicker({ onPick: (key) => { closeStickers(); run(() => client.sendEmote(key)); } });
+    if (chat) {
+      stickerPanel.classList.add('has-chat');
+      stickerPanel.append(chat.el);
+      setUnread(0);
+    }
     table.rivalZone.append(stickerPanel);
+    chat?.scrollEnd();
+  }
+
+  function closeStickers() {
+    stickerPanel?.remove();
+    stickerPanel = null;
+  }
+
+  // 결과 화면 채팅 — 결과 판 오른쪽 위 채팅 단추로 판 안에 채팅 칸을 펴고 접는다
+  // (결과 화면에서는 승리 · 패배 장면 막이 게임판을 덮어 상대 칸의 채팅 단추를 누를 수 없다)
+  function toggleResultChat() {
+    if (!chat || !resultPanel) return;
+    if (!resultPanel.toggleAside(chat.el)) return;
+    chat.scrollEnd();
+    setUnread(0);
+    chat.input.focus({ preventScroll: true });
+  }
+
+  // ── 채팅(11-29) — 11-29 SQL 을 넣은 서버만(판 보기에 chat 이 있음). 그 전에는 칸도 단추도 그대로 반응만
+  function ensureChat(view) {
+    if (chat || view?.chat !== true) return;
+    chat = createChat({ onSend: (text) => sendChat(text) });
+    labelChatToggle();
+  }
+
+  function labelChatToggle() {
+    if (!chat || !table?.emoteToggle) return;
+    table.emoteToggle.textContent = '채팅';
+    table.emoteToggle.setAttribute('aria-label', '채팅 · 반응 보내기');
+  }
+
+  // 카드 내기와 따로 보낸다(busy 를 쓰지 않음) — 채팅 중에도 내 차례 카드를 낼 수 있게
+  async function sendChat(text) {
+    try {
+      const sent = await client.sendChat(text);
+      showChat({ id: sent?.id, actorSeat: sent?.actorSeat ?? applied?.mySeat, text: sent?.text || text });
+      return true;
+    } catch (error) {
+      toast(friendly(error.message), { anchor: chat?.input, tone: 'warn' });
+      play('error');
+      return false;
+    }
+  }
+
+  // 받은 말 · 보낸 말 — 기록에 한 줄, 게임판이면 말한 사람 얼굴 옆 말풍선. 상대 말은 소리 · 채팅 칸이 안 보이면 채팅 단추에 숫자
+  function showChat({ id, actorSeat, text }) {
+    if (!chat || !applied || closed) return;
+    const mine = actorSeat === applied.mySeat;
+    if (!chat.add({ id, mine, name: getSeatView(applied).opponent?.nickname || '상대', text })) return; // 내가 보낸 말이 실시간으로 한 번 더 옴
+    if (table) showSay(mine ? table.meBubble : table.rivalBubble, text);
+    if (mine) return;
+    play('pluck', { rate: 1.2, volume: 0.6 });
+    if (!chat.el.isConnected) setUnread(unread + 1); // 대기실 · 채팅 창 · 결과 판에 칸이 펴져 있으면 이미 보인다
+  }
+
+  // 안 읽은 상대 말 수 — 게임판 채팅 단추와 결과 판 채팅 단추에 함께
+  function setUnread(count) {
+    unread = count;
+    for (const button of [table?.emoteToggle, resultPanel?.cornerButton]) {
+      if (!button) continue;
+      button.classList.toggle('has-unread', count > 0);
+      button.dataset.unread = String(Math.min(count, 9));
+    }
   }
 
   function handleEmote(event) {
@@ -498,6 +663,8 @@ export function startOnline({ host, onExit, openRules }) {
     finale?.finish();
     finale = null;
     closeResult();
+    closeStickers(); // 열린 채 판을 걷으면 다음 판 첫 누름이 창을 닫기만 했다
+    unread = 0;
     toys?.destroy();
     table?.destroy();
     table = null;

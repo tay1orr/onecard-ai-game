@@ -5,6 +5,11 @@
 //  2) 같은 눈 방에 다시 들어와도(새로 고침 → 친구와 대전) 「다시 굴리기」가 켜져 있다
 //  3) 다시 굴려 게임이 시작된다(두 사람 모두 패 다섯 장)
 //  4) 주사위 화면에서 나가기 → 나간 사람은 로비, 남은 사람은 알림 뒤 로비 · 승패 기록 없음
+//  5) (11-29) 상대 캐릭터 = 상대가 장착한 캐릭터 · 대기실 채팅(판이 와도 쓰던 글 · 입력 칸 그대로) · 게임 중 채팅 말풍선 · 채팅 단추 숫자
+//     · 판 끝 보상 상자 · 재대결 알림(상대가 신청 → 「재대결 받기」 빛남 / 내가 신청 → 「재대결 신청 취소」) · 결과 화면 채팅 창이 결과 판에 안 가림 · 받으면 주사위
+//  6) (11-29) 결과 화면에서 방장이 나가면 손님 결과 판에 알림 · 재대결 단추 숨김
+//  7) (11-29) SQL 을 넣기 전 서버(캐릭터 · 채팅 함수 없음) — 예전처럼 닉네임으로 정한 모습 · 채팅 없이 반응만 · 상자 · 재대결은 그대로,
+//     결과 화면에서 손님이 나가면 방장 결과 판에 알림 · 대기실로
 // node tests/e2e/online-dice.mjs [--mobile] [--dist=<빌드 폴더>]   (먼저 npm run build)
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -34,6 +39,9 @@ let nextBinding = 100;
 let diceQueue = [];
 const rpcLog = [];
 const rpcErrors = [];
+// 11-29 SQL 을 넣은 서버(캐릭터 · 채팅) — false 면 그 전 서버(함수가 없고 판 보기에 chat · avatar 가 없음)
+let newSql = true;
+const NEW_RPCS = new Set(['onecard_set_avatar', 'onecard_send_chat']);
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 function signUp() {
@@ -54,12 +62,13 @@ function bump(room) { room.version += 1; pushRoom(room, 'UPDATE'); }
 function viewOf(room, uid) {
   const seat = seatOf(room, uid);
   const secret = hidden.get(room.id) || {};
-  const last = [...events].reverse().find((event) => event.room_id === room.id);
-  const player = (prefix) => ({ nickname: room[`${prefix}_nickname`], ready: room[`${prefix}_ready`], die: room[`${prefix}_die`], count: room[`${prefix}_count`], wins: room[`${prefix}_wins`], rating: room[`${prefix}_rating`], cardBack: room[`${prefix}_card_back`], connected: true });
+  const last = [...events].reverse().find((event) => event.room_id === room.id && event.event_type !== 'chat'); // 11-29 SQL: 마지막 사건에 채팅은 안 넣음
+  const player = (prefix) => ({ nickname: room[`${prefix}_nickname`], ready: room[`${prefix}_ready`], die: room[`${prefix}_die`], count: room[`${prefix}_count`], wins: room[`${prefix}_wins`], rating: room[`${prefix}_rating`], cardBack: room[`${prefix}_card_back`], ...(newSql ? { avatar: room[`${prefix}_avatar`] ?? null } : {}), connected: true });
   return {
     roomId: room.id, code: room.code, status: room.status, mySeat: seat, version: room.version, roundNo: room.round_no,
     bonusMultiplier: room.bonus_multiplier, currentSeat: room.current_seat, activeSuit: room.active_suit, attackCount: room.attack_count,
     freePlay: room.free_play, topCard: room.top_card, drawCount: (secret.draw || []).length, winnerSeat: room.winner_seat, diceTie: room.dice_tie,
+    ...(newSql ? { chat: true } : {}),
     host: player('host'), guest: room.guest_id ? player('guest') : null,
     myHand: (seat === 0 ? secret.host : secret.guest) || [],
     lastEvent: last ? { id: last.id, eventType: last.event_type, actorSeat: last.actor_seat, payload: last.payload, createdAt: last.created_at } : null,
@@ -85,7 +94,7 @@ function startGame(room, first) {
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const RPC = {
   onecard_create_room(uid, { p_nickname }) {
-    const room = { id: crypto.randomUUID(), code: Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join(''), status: 'waiting', host_id: uid, guest_id: null, host_nickname: p_nickname, guest_nickname: null, host_ready: false, guest_ready: false, host_die: null, guest_die: null, dice_tie: false, host_wins: 0, guest_wins: 0, host_rating: 0, guest_rating: 0, host_card_back: 'back-classic', guest_card_back: 'back-classic', host_count: 0, guest_count: 0, current_seat: null, active_suit: null, attack_count: 0, free_play: false, top_card: null, winner_seat: null, bonus_multiplier: 1, round_no: 0, version: 1 };
+    const room = { id: crypto.randomUUID(), code: Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join(''), status: 'waiting', host_id: uid, guest_id: null, host_nickname: p_nickname, guest_nickname: null, host_ready: false, guest_ready: false, host_die: null, guest_die: null, dice_tie: false, host_wins: 0, guest_wins: 0, host_rating: 0, guest_rating: 0, host_card_back: 'back-classic', guest_card_back: 'back-classic', host_avatar: null, guest_avatar: null, host_count: 0, guest_count: 0, current_seat: null, active_suit: null, attack_count: 0, free_play: false, top_card: null, winner_seat: null, bonus_multiplier: 1, round_no: 0, version: 1 };
     rooms.set(room.id, room);
     addEvent(room, 0, 'room_created');
     return viewOf(room, uid);
@@ -93,6 +102,7 @@ const RPC = {
   onecard_join_room(uid, { p_code, p_nickname }) {
     const room = [...rooms.values()].find((entry) => entry.code === p_code) || raise('ROOM_NOT_FOUND');
     if (room.guest_id && room.guest_id !== uid) raise('ROOM_FULL');
+    if (room.guest_id !== uid) room.guest_avatar = null; // 11-29 SQL 트리거: 손님이 바뀌면 손님 캐릭터를 비움
     Object.assign(room, { guest_id: uid, guest_nickname: p_nickname });
     addEvent(room, 1, 'joined');
     bump(room);
@@ -100,6 +110,61 @@ const RPC = {
   },
   onecard_set_rating(uid, { p_room_id, p_rating }) { const room = roomFor(p_room_id, uid); room[seatOf(room, uid) ? 'guest_rating' : 'host_rating'] = p_rating; bump(room); return viewOf(room, uid); },
   onecard_set_card_back(uid, { p_room_id, p_card_back }) { const room = roomFor(p_room_id, uid); room[seatOf(room, uid) ? 'guest_card_back' : 'host_card_back'] = p_card_back; bump(room); return viewOf(room, uid); },
+  // ── 11-29 SQL(newSql 일 때만 있음)
+  onecard_set_avatar(uid, { p_room_id, p_avatar }) {
+    const room = roomFor(p_room_id, uid);
+    room[seatOf(room, uid) ? 'guest_avatar' : 'host_avatar'] = /^avatar-[a-z0-9-]{1,48}$/.test(p_avatar || '') ? p_avatar : null;
+    bump(room);
+    return viewOf(room, uid);
+  },
+  onecard_send_chat(uid, { p_room_id, p_text }) {
+    const text = String(p_text || '').replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 40).trim();
+    if (!text) raise('CHAT_EMPTY');
+    if (text === '거절 시험') raise('CHAT_RATE_LIMIT'); // 못 보냈을 때 쓴 글이 되살아나는지 보려고 늘 거절하는 글
+    const room = roomFor(p_room_id, uid);
+    if (!room.guest_id) raise('WAITING_FOR_GUEST');
+    const seat = seatOf(room, uid);
+    if (events.some((event) => event.room_id === room.id && event.actor_seat === seat && event.event_type === 'chat' && Date.now() - Date.parse(event.created_at) < 800)) raise('CHAT_RATE_LIMIT');
+    addEvent(room, seat, 'chat', { text });
+    const event = events.at(-1);
+    pushEvent(event);
+    return { id: event.id, actorSeat: seat, text };
+  },
+  // ── 판 끝 · 재대결(SQL 과 같은 규칙을 짧게 — 시험은 방장 패를 낼 수 있는 한 장으로 바꿔 두고 그 카드로 끝낸다)
+  onecard_play_card(uid, { p_room_id, p_card_id, p_chosen_suit }) {
+    const room = roomFor(p_room_id, uid);
+    if (room.status !== 'playing') raise('GAME_NOT_PLAYING');
+    const seat = seatOf(room, uid);
+    if (room.current_seat !== seat) raise('NOT_YOUR_TURN');
+    const secret = hidden.get(room.id);
+    const key = seat ? 'guest' : 'host';
+    const card = secret[key].find((entry) => entry.id === p_card_id) || raise('CARD_NOT_IN_HAND');
+    secret[key] = secret[key].filter((entry) => entry.id !== p_card_id);
+    const remaining = secret[key].length;
+    Object.assign(room, { top_card: card, active_suit: card.rank === '7' ? p_chosen_suit : card.suit, current_seat: card.rank === 'J' ? seat : 1 - seat, [`${key}_count`]: remaining });
+    if (remaining === 0) {
+      Object.assign(room, { status: 'finished', winner_seat: seat, host_ready: false, guest_ready: false });
+      room[`${key}_wins`] += 1;
+    }
+    addEvent(room, seat, 'play', { card, chosenSuit: card.rank === '7' ? p_chosen_suit : null, extraTurn: card.rank === 'J', remaining, attackCount: room.attack_count });
+    bump(room);
+    return viewOf(room, uid);
+  },
+  onecard_request_rematch(uid, { p_room_id }) {
+    const room = roomFor(p_room_id, uid);
+    if (room.status !== 'finished') raise('GAME_NOT_FINISHED');
+    if (!room.guest_id) raise('WAITING_FOR_GUEST');
+    const seat = seatOf(room, uid);
+    const key = seat ? 'guest_ready' : 'host_ready';
+    room[key] = !room[key];
+    addEvent(room, seat, 'rematch_ready', { ready: room[key] });
+    if (room.host_ready && room.guest_ready) {
+      Object.assign(room, { status: 'dice', host_die: null, guest_die: null, dice_tie: false, current_seat: null, active_suit: null, attack_count: 0, free_play: false, top_card: null, host_count: 0, guest_count: 0, winner_seat: null, bonus_multiplier: 1 });
+      addEvent(room, null, 'rematch_started');
+    }
+    bump(room);
+    return viewOf(room, uid);
+  },
   onecard_ping(uid, { p_room_id }) { roomFor(p_room_id, uid); return { ok: true }; },
   onecard_get_view(uid, { p_room_id }) { return viewOf(roomFor(p_room_id, uid), uid); },
   onecard_set_ready(uid, { p_room_id }) {
@@ -146,7 +211,7 @@ const RPC = {
       addEvent(room, seat, 'left');
       bump(room);
     } else if (seat === 1) {
-      Object.assign(room, { guest_id: null, guest_nickname: null, guest_ready: false, guest_die: null, guest_rating: 0, guest_card_back: 'back-classic', host_ready: false, host_die: null, status: 'waiting', dice_tie: false, host_wins: 0, guest_wins: 0, bonus_multiplier: 1 });
+      Object.assign(room, { guest_id: null, guest_nickname: null, guest_ready: false, guest_die: null, guest_rating: 0, guest_card_back: 'back-classic', guest_avatar: null, host_ready: false, host_die: null, status: 'waiting', dice_tie: false, host_wins: 0, guest_wins: 0, bonus_multiplier: 1 });
       bump(room);
     } else {
       rooms.delete(room.id);
@@ -170,6 +235,19 @@ function pushRoom(room, type) {
   }
 }
 
+// 기록 표에 새 줄(채팅) — 실시간 INSERT 로 그 방을 듣는 사람에게
+function pushEvent(event) {
+  const columns = [{ name: 'id', type: 'int8' }, { name: 'room_id', type: 'uuid' }, { name: 'actor_seat', type: 'int2' }, { name: 'event_type', type: 'text' }, { name: 'payload', type: 'jsonb' }, { name: 'created_at', type: 'timestamptz' }];
+  for (const socket of sockets) {
+    for (const [topic, joined] of socket.topics) {
+      for (const binding of joined.bindings) {
+        if (binding.table !== 'onecard_events' || binding.filter !== `room_id=eq.${event.room_id}`) continue;
+        socket.ws.send(JSON.stringify([joined.joinRef, null, topic, 'postgres_changes', { ids: [binding.id], data: { schema: 'public', table: 'onecard_events', commit_timestamp: new Date().toISOString(), type: 'INSERT', record: event, old_record: {}, columns, errors: null } }]));
+      }
+    }
+  }
+}
+
 async function wire(context) {
   const cors = (request) => ({ 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS', 'access-control-allow-headers': request.headers()['access-control-request-headers'] || 'authorization, apikey, content-type, x-client-info', 'access-control-expose-headers': 'content-range' });
   await context.route(/supabase\.co/, async (route) => {
@@ -183,9 +261,9 @@ async function wire(context) {
     if (url.pathname.startsWith('/auth/v1/')) return json(200, {});
     const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/);
     if (rpc) {
-      const handler = RPC[rpc[1]];
+      const handler = !newSql && NEW_RPCS.has(rpc[1]) ? null : RPC[rpc[1]];
       const uid = users.get(token);
-      if (!handler || !uid) return json(404, { code: 'PGRST202', message: `mock: ${rpc[1]} 없음`, details: null, hint: null });
+      if (!handler || !uid) { rpcErrors.push(`${rpc[1]}:없음`); return json(404, { code: 'PGRST202', message: `mock: ${rpc[1]} 없음`, details: null, hint: null }); }
       rpcLog.push(rpc[1]);
       try { return json(200, handler(uid, JSON.parse(request.postData() || '{}'))); } catch (error) {
         if (error instanceof Raise) { rpcErrors.push(`${rpc[1]}:${error.message}`); return json(400, { code: 'P0001', message: error.message, details: null, hint: null }); }
@@ -222,22 +300,27 @@ const diceState = (page) => page.evaluate(() => {
   return button ? { disabled: button.disabled, text: button.textContent, note: document.querySelector('.versus.is-online .dice-note')?.textContent, mine: document.querySelector('.dice-value.mine')?.textContent, theirs: document.querySelector('.dice-value.theirs')?.textContent, back: Boolean(document.querySelector('.versus.is-online .dice-top .icon-btn')) } : null;
 });
 
-async function player(browser, name, points = null) {
+const pageErrors = []; // 화면 오류 · 콘솔 오류(서버가 거절한 요청의 「Failed to load resource」는 빼고)
+async function player(browser, name, points = null, avatar = null) {
   const context = await browser.newContext(mobile
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' }
     : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, locale: 'ko-KR' });
-  await context.addInitScript(({ nickname, points: seedPoints }) => {
+  await context.addInitScript(({ nickname, points: seedPoints, avatar: seedAvatar }) => {
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
     if (!localStorage.getItem('onecard-s2-settings')) localStorage.setItem('onecard-s2-settings', JSON.stringify({ seenOpening: true, sound: false, speed: 2, effects: 'full', nickname }));
     localStorage.setItem('onecard-s2-gift-shown', '1');
-    // 점수를 정해 두는 사람(대기실 모습 찍기) — 처음 한 번만
-    if (seedPoints != null && !localStorage.getItem('onecard-player-profile-v2')) localStorage.setItem('onecard-player-profile-v2', JSON.stringify({ version: 4, seasonId: 's2', points: seedPoints, peakPoints: seedPoints, wins: 120, games: 200 }));
-  }, { nickname: name, points });
+    // 점수 · 캐릭터를 정해 두는 사람(대기실 모습 찍기 · 상대 캐릭터 시험) — 처음 한 번만
+    if ((seedPoints != null || seedAvatar) && !localStorage.getItem('onecard-player-profile-v2')) localStorage.setItem('onecard-player-profile-v2', JSON.stringify({ version: 4, seasonId: 's2', points: seedPoints ?? 0, peakPoints: seedPoints ?? 0, wins: 120, games: 200, ...(seedAvatar ? { equipped: { avatar: seedAvatar } } : {}) }));
+  }, { nickname: name, points, avatar });
   await wire(context);
   const page = await context.newPage();
-  page.on('pageerror', (error) => console.log(`[${name}] 화면 오류: ${error.message}`));
-  page.on('console', (message) => { if (message.type() === 'error') console.log(`[${name}] 콘솔 오류: ${message.text().slice(0, 300)}`); });
+  page.on('pageerror', (error) => { pageErrors.push(`[${name}] ${error.message}`); console.log(`[${name}] 화면 오류: ${error.message}`); });
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    console.log(`[${name}] 콘솔 오류: ${message.text().slice(0, 300)}`);
+    if (!message.text().includes('Failed to load resource')) pageErrors.push(`[${name}] ${message.text().slice(0, 200)}`);
+  });
   await page.goto(BASE, { waitUntil: 'load' });
   await page.waitForSelector('.lobby', { timeout: 20000 });
   return { context, page, name };
@@ -249,9 +332,10 @@ async function openFriend(page) {
 const press = (page, selector) => (mobile ? page.tap(selector) : page.click(selector));
 const gamesPlayed = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('onecard-player-profile-v2') || '{}').games || 0);
 
-async function pairUp(browser, hostName, guestName) {
-  const host = await player(browser, hostName);
-  const guest = await player(browser, guestName);
+// 방 만들기 · 들어가기까지(준비는 안 함)
+async function meet(browser, hostName, guestName, { hostAvatar = null, guestAvatar = null } = {}) {
+  const host = await player(browser, hostName, null, hostAvatar);
+  const guest = await player(browser, guestName, null, guestAvatar);
   await openFriend(host.page);
   await press(host.page, '.online-entry .entry-col .btn.primary');
   await host.page.waitForSelector('.room .room-code', { timeout: 15000 });
@@ -261,13 +345,67 @@ async function pairUp(browser, hostName, guestName) {
   await press(guest.page, '.online-entry .btn.ghost');
   await guest.page.waitForSelector('.room', { timeout: 15000 });
   await host.page.waitForFunction(() => !document.querySelector('.room .btn.primary')?.disabled, null, { timeout: 15000 });
-  await press(host.page, '.room .btn.primary');
-  await sleep(400);
-  await press(guest.page, '.room .btn.primary');
-  await host.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
-  await guest.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
   return { host, guest, code };
 }
+
+async function pairUp(browser, hostName, guestName, options = {}) {
+  const pair = await meet(browser, hostName, guestName, options);
+  await press(pair.host.page, '.room .btn.primary');
+  await sleep(400);
+  await press(pair.guest.page, '.room .btn.primary');
+  await pair.host.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
+  await pair.guest.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
+  return pair;
+}
+
+// 주사위 — 방장 6 · 손님 1(방장이 먼저) → 두 사람 모두 패 다섯 장
+async function rollToGame(pair) {
+  diceQueue = [6, 1];
+  await press(pair.host.page, '.versus.is-online .dice-btn');
+  await sleep(1200);
+  await press(pair.guest.page, '.versus.is-online .dice-btn');
+  for (const who of [pair.host, pair.guest]) {
+    await who.page.waitForFunction(() => !document.querySelector('.versus.is-online') && document.querySelectorAll('.hand .slot').length === 5, null, { timeout: 20000 });
+  }
+  await pair.host.page.waitForFunction(() => document.querySelector('.game')?.dataset.turn === 'me', null, { timeout: 15000 });
+  await sleep(800);
+}
+
+// 방장 패를 낼 수 있는 한 장으로 바꿔 두고(가짜 서버 안에서) 방장이 그 카드를 내 판을 끝낸다 — 방장 승
+async function hostWins(pair) {
+  const room = [...rooms.values()].find((entry) => entry.code === pair.code);
+  const top = room.top_card;
+  const rank = top.rank === '5' ? '6' : '5';
+  hidden.get(room.id).host = [{ id: `${top.suit}-${rank}`, suit: top.suit, rank }];
+  room.host_count = 1;
+  bump(room);
+  await pair.host.page.waitForFunction(() => document.querySelectorAll('.hand .slot').length === 1 && document.querySelector('.hand .slot .card.is-playable'), null, { timeout: 15000 });
+  await sleep(600);
+  await press(pair.host.page, '.hand .slot .card.is-playable');
+}
+
+// 보상 상자 하나 열고 받기 → 결과 판. 상자 없이 결과 판이 바로 뜨면(11-29 고치기 전) false
+async function takeBox(page) {
+  await page.waitForSelector('.reward-boxes .rb-box:not(:disabled), .result-panel', { timeout: 40000 }).catch(() => {});
+  if (!(await page.$('.reward-boxes .rb-box:not(:disabled)'))) {
+    await page.waitForSelector('.result-panel', { timeout: 20000 }).catch(() => {});
+    return false;
+  }
+  await sleep(1300);
+  await press(page, '.reward-boxes .rb-box[data-slot="1"]');
+  await page.waitForSelector('.rb-take', { state: 'visible', timeout: 12000 });
+  await sleep(500);
+  await press(page, '.rb-take');
+  return page.waitForSelector('.result-panel', { timeout: 20000 }).then(() => true, () => false);
+}
+const resultAction = (page) => page.evaluate(() => {
+  const button = document.querySelector('.result-panel .res-actions .btn.primary');
+  const note = document.querySelector('.result-panel .res-action-note');
+  return { label: button?.textContent || '', hidden: Boolean(button?.hidden), call: Boolean(button?.classList.contains('is-call')), note: note && !note.hidden ? note.textContent : '' };
+});
+const otherSeatArt = (page) => page.evaluate(() => document.querySelector('.room .seat:not(.is-me) .seat-art')?.getAttribute('src') || '');
+const rivalArt = (page) => page.evaluate(() => document.querySelector('.rival-zone .portrait-img')?.getAttribute('src') || '');
+const fileOf = (src) => src.split('/').pop();
 
 const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--outDir', dist, '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: root, stdio: 'ignore', windowsHide: true });
 let browser;
@@ -377,6 +515,183 @@ try {
   check(leaked.length === 0, `모르는 요청 없음${leaked.length ? ` — ${leaked.join(', ')}` : ''}`);
   await second.host.context.close();
   await second.guest.context.close();
+
+  // 5) 상대 캐릭터 · 채팅 · 판 끝 상자 · 재대결 알림(11-29 선생님 — 상대가 보는 내 캐릭터가 다름 · 재대결 신청을 알아보기 힘듦 · 끝나고 상자가 안 나옴 · 채팅)
+  //    방장 장미여왕 = 마이멜로디(닉네임으로 고르면 폼폼푸린) · 손님 케로로 = 시나모롤(닉네임으로 고르면 망그러진 곰)
+  {
+    newSql = true;
+    const pair = await meet(browser, '장미여왕', '케로로', { hostAvatar: 'avatar-mymelody', guestAvatar: 'avatar-cinnamoroll' });
+    const { host, guest } = pair;
+    await host.page.waitForFunction(() => document.querySelector('.room .seat:not(.is-me) .seat-art')?.getAttribute('src')?.includes('char-cinnamoroll'), null, { timeout: 10000 }).catch(() => {});
+    await guest.page.waitForFunction(() => document.querySelector('.room .seat:not(.is-me) .seat-art')?.getAttribute('src')?.includes('char-mymelody'), null, { timeout: 10000 }).catch(() => {});
+    const hostSees = await otherSeatArt(host.page);
+    const guestSees = await otherSeatArt(guest.page);
+    check(hostSees.includes('char-cinnamoroll'), `대기실 — 방장 화면의 손님 = 손님이 장착한 시나모롤(${fileOf(hostSees)})`);
+    check(guestSees.includes('char-mymelody'), `대기실 — 손님 화면의 방장 = 방장이 장착한 마이멜로디(${fileOf(guestSees)})`);
+    // 대기실 채팅 — Enter 로 보내기 · 상대 기록에 이름과 함께
+    const roomChatShown = await guest.page.waitForSelector('.room .chat-input', { timeout: 10000 }).then(() => true, () => false);
+    check(roomChatShown, '친구가 들어오면 대기실에 채팅 칸');
+    if (roomChatShown) {
+      await guest.page.fill('.room .chat-input', '안녕 준비해!');
+      await guest.page.press('.room .chat-input', 'Enter');
+      const roomChat = await host.page.waitForFunction(() => [...document.querySelectorAll('.room .chat-line')].some((line) => line.textContent.includes('케로로') && line.textContent.includes('안녕 준비해!')), null, { timeout: 10000 }).then(() => true, () => false);
+      check(roomChat, '대기실 채팅 — 손님이 Enter 로 보낸 말이 방장 기록에(이름과 함께)');
+      check((await guest.page.inputValue('.room .chat-input')) === '', '보낸 뒤 쓰는 칸이 비워짐');
+      // 못 보내면(서버가 거절) 알림 · 쓴 글이 되살아남
+      await guest.page.fill('.room .chat-input', '거절 시험');
+      await guest.page.press('.room .chat-input', 'Enter');
+      const restored = await guest.page.waitForFunction(() => document.querySelector('.room .chat-input')?.value === '거절 시험', null, { timeout: 8000 }).then(() => true, () => false);
+      const refusal = await guest.page.evaluate(() => document.querySelector('.toast')?.textContent || '');
+      check(restored && refusal.includes('천천히'), `못 보내면 알림(${refusal}) · 쓴 글이 되살아남`);
+      await guest.page.fill('.room .chat-input', '');
+      // 쓰는 중에 판이 와도(손님 준비 → 대기실 다시 그림) 쓰던 글 · 입력 칸이 그대로
+      await host.page.click('.room .chat-input');
+      await host.page.keyboard.type('잠깐만');
+      await press(guest.page, '.room .btn.primary');
+      await host.page.waitForFunction(() => document.querySelector('.room .seat:not(.is-me)')?.classList.contains('is-ready'), null, { timeout: 10000 });
+      const kept = await host.page.evaluate(() => { const input = document.querySelector('.room .chat-input'); return { value: input?.value, focused: document.activeElement === input }; });
+      check(kept.value === '잠깐만' && kept.focused, `대기실이 다시 그려져도 쓰던 글 · 입력 칸 그대로 — ${JSON.stringify(kept)}`);
+      await host.page.click('.room .chat-send');
+      const replied = await guest.page.waitForFunction(() => [...document.querySelectorAll('.room .chat-line')].some((line) => line.textContent.includes('장미여왕') && line.textContent.includes('잠깐만')), null, { timeout: 10000 }).then(() => true, () => false);
+      check(replied, '보내기 단추로도 보냄 · 손님 기록에');
+      await sleep(300);
+      await host.page.screenshot({ path: path.join(SHOTS, `${tag}-online-room-chat.png`) });
+    } else await press(guest.page, '.room .btn.primary'); // 채팅이 없으면 준비만
+    // 게임 — 게임판 상대 얼굴도 장착한 캐릭터
+    await press(host.page, '.room .btn.primary');
+    await host.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
+    await guest.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
+    await rollToGame(pair);
+    const hostRival = await rivalArt(host.page);
+    const guestRival = await rivalArt(guest.page);
+    check(hostRival.includes('char-cinnamoroll') && guestRival.includes('char-mymelody'), `게임판 상대 얼굴 = 상대가 장착한 캐릭터(방장 화면 ${fileOf(hostRival)} · 손님 화면 ${fileOf(guestRival)})`);
+    check((await host.page.textContent('.emote-toggle')) === '채팅', '반응 단추가 채팅 단추로');
+    // 게임 중 채팅 — 손님이 채팅 창에서 보냄 → 방장 화면 상대 말풍선 · 채팅 단추 숫자 1
+    await press(guest.page, '.emote-toggle');
+    const gameChat = await guest.page.waitForSelector('.sticker-picker .chat-input', { timeout: 5000 }).then(() => true, () => false);
+    check(gameChat, '채팅 창에 채팅 칸');
+    if (gameChat) {
+      const carried = await guest.page.evaluate(() => document.querySelectorAll('.sticker-picker .chat-line').length);
+      check(carried === 2, `대기실에서 주고받은 말이 채팅 창 기록에 그대로(${carried}줄)`);
+      await guest.page.fill('.sticker-picker .chat-input', '어디 한번 해 봐');
+      await guest.page.press('.sticker-picker .chat-input', 'Enter');
+      const bubble = await host.page.waitForFunction(() => document.querySelector('.rival-zone .bubble.is-on')?.textContent.includes('어디 한번 해 봐'), null, { timeout: 10000 }).then(() => true, () => false);
+      const badge = await host.page.evaluate(() => { const toggle = document.querySelector('.emote-toggle'); return toggle?.classList.contains('has-unread') ? toggle.dataset.unread : ''; });
+      check(bubble, '게임 중 채팅 — 방장 화면 상대 얼굴 옆 말풍선에 손님 말');
+      check(badge === '1', `방장 채팅 단추에 안 읽은 말 1(${badge || '없음'})`);
+      await sleep(300);
+      await guest.page.screenshot({ path: path.join(SHOTS, `${tag}-online-game-chat.png`) });
+      await host.page.screenshot({ path: path.join(SHOTS, `${tag}-online-game-bubble.png`) });
+    }
+    await press(guest.page, '.emote-toggle');
+    // 판 끝 — 방장 승 → 두 사람 모두 보상 상자 → 결과 판(상자 줄)
+    await hostWins(pair);
+    const hostBox = await takeBox(host.page);
+    const guestBox = await takeBox(guest.page);
+    check(hostBox && guestBox, `친구 대전이 끝나면 보상 상자(방장 ${hostBox} · 손님 ${guestBox})`);
+    check(Boolean(await host.page.$('.result-panel .res-row.is-box')) && Boolean(await guest.page.$('.result-panel .res-row.is-box')), '결과 판에 보상 상자 줄(두 사람 모두)');
+    // 재대결 — 손님이 신청 → 방장: 알림 · 「재대결 받기」 빛남 / 손님: 「재대결 신청 취소」 · 기다림 알림
+    await press(guest.page, '.result-panel .res-actions .btn.primary');
+    await host.page.waitForFunction(() => document.querySelector('.result-panel .res-action-note:not([hidden])')?.textContent.includes('재대결을 신청했어요'), null, { timeout: 10000 }).catch(() => {});
+    const hostAction = await resultAction(host.page);
+    const guestAction = await resultAction(guest.page);
+    check(hostAction.note === '케로로가 재대결을 신청했어요' && hostAction.label === '재대결 받기' && hostAction.call, `방장 결과 판 — 상대 신청 알림 · 재대결 받기 빛남 ${JSON.stringify(hostAction)}`);
+    check(guestAction.label === '재대결 신청 취소' && guestAction.note.includes('재대결을 신청했어요'), `손님 결과 판 — 재대결 신청 취소 · 기다림 알림 ${JSON.stringify(guestAction)}`);
+    await sleep(400);
+    await host.page.screenshot({ path: path.join(SHOTS, `${tag}-online-rematch-asked.png`) });
+    await guest.page.screenshot({ path: path.join(SHOTS, `${tag}-online-rematch-waiting.png`) });
+    // 결과 화면 채팅 — 결과 판 오른쪽 위 채팅 단추로 판 안에 채팅 칸(승리 장면 막이 게임판을 덮어 상대 칸 단추는 못 누름)
+    const resultChat = Boolean(await host.page.$('.result-panel .res-corner'));
+    check(resultChat, '결과 판에 채팅 단추');
+    if (resultChat) {
+      await press(host.page, '.result-panel .res-corner');
+      await host.page.waitForSelector('.result-panel .chat-input', { timeout: 5000 });
+      const reachable = await host.page.evaluate(() => { const input = document.querySelector('.result-panel .chat-input'); const rect = input.getBoundingClientRect(); return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === input && document.activeElement === input; });
+      check(reachable, '결과 판 채팅 칸이 가리지 않고 바로 쓸 수 있음(입력 칸에 커서)');
+      const lines = await host.page.evaluate(() => document.querySelectorAll('.result-panel .chat-line').length);
+      check(lines === 3, `대기실 · 게임 중 주고받은 말이 결과 판 채팅 기록에 그대로(${lines}줄)`);
+      await host.page.keyboard.type('좋아 한 판 더');
+      await host.page.keyboard.press('Enter');
+      const guestUnread = await guest.page.waitForFunction(() => document.querySelector('.result-panel .res-corner.has-unread')?.dataset.unread === '1', null, { timeout: 10000 }).then(() => true, () => false);
+      check(guestUnread, '결과 화면 — 방장 말이 오면 손님 결과 판 채팅 단추에 1');
+      await sleep(300);
+      await host.page.screenshot({ path: path.join(SHOTS, `${tag}-online-result-chat.png`) });
+      await guest.page.screenshot({ path: path.join(SHOTS, `${tag}-online-result-unread.png`) });
+      await press(host.page, '.result-panel .res-corner');
+      check(!(await host.page.$('.result-panel .chat')), '채팅 단추를 다시 누르면 채팅 칸이 접힘');
+    }
+    // 방장이 받기 → 둘 다 주사위
+    await press(host.page, '.result-panel .res-actions .btn.primary');
+    const hostDice = await host.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 }).then(() => true, () => false);
+    const guestDice = await guest.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 }).then(() => true, () => false);
+    check(hostDice && guestDice, '재대결을 받으면 두 사람 모두 주사위로');
+    await host.context.close();
+    await guest.context.close();
+  }
+
+  // 6) 결과 화면에서 방장이 나가면(서버가 방을 지움) — 손님 결과 판에 알림 · 재대결 단추 숨김
+  {
+    newSql = true;
+    const pair = await pairUp(browser, '장미여왕', '쿠로미');
+    await rollToGame(pair);
+    await hostWins(pair);
+    await takeBox(pair.host.page);
+    await takeBox(pair.guest.page);
+    await press(pair.host.page, '.result-panel .res-actions .btn.ghost');
+    await pair.host.page.waitForSelector('.lobby', { timeout: 15000 });
+    await pair.guest.page.waitForFunction(() => document.querySelector('.result-panel .res-action-note:not([hidden])')?.textContent.includes('상대가 방을 나갔어요'), null, { timeout: 15000 }).catch(() => {});
+    const guestAction = await resultAction(pair.guest.page);
+    check(guestAction.note === '상대가 방을 나갔어요' && guestAction.hidden, `방장이 나가면 손님 결과 판 — 알림 · 재대결 단추 숨김 ${JSON.stringify(guestAction)}`);
+    await sleep(300);
+    await pair.guest.page.screenshot({ path: path.join(SHOTS, `${tag}-online-result-host-left.png`) });
+    await press(pair.guest.page, '.result-panel .res-actions .btn.ghost');
+    check(await pair.guest.page.waitForSelector('.lobby', { timeout: 15000 }).then(() => true, () => false), '손님도 로비로 나감');
+    await pair.host.context.close();
+    await pair.guest.context.close();
+  }
+
+  // 7) SQL 을 넣기 전 서버 — 예전처럼 닉네임으로 정한 모습 · 채팅 없이 반응만 · 상자 · 재대결은 그대로.
+  //    결과 화면에서 손님이 나가면 방장 결과 판에 알림 · 대기실로(같은 방 코드)
+  {
+    newSql = false;
+    const pair = await meet(browser, '장미여왕', '케로로', { hostAvatar: 'avatar-mymelody', guestAvatar: 'avatar-cinnamoroll' });
+    await sleep(800);
+    const hostSees = await otherSeatArt(pair.host.page);
+    const guestSees = await otherSeatArt(pair.guest.page);
+    check(hostSees.includes('char-mangom') && guestSees.includes('char-pompompurin'), `SQL 전 — 상대 모습은 예전처럼 닉네임으로(방장 화면 ${fileOf(hostSees)} · 손님 화면 ${fileOf(guestSees)})`);
+    check(!(await pair.host.page.$('.room .chat')) && !(await pair.guest.page.$('.room .chat')), 'SQL 전 — 대기실에 채팅 칸 없음');
+    await press(pair.host.page, '.room .btn.primary');
+    await sleep(400);
+    await press(pair.guest.page, '.room .btn.primary');
+    await pair.host.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
+    await pair.guest.page.waitForSelector('.versus.is-online .dice-btn', { timeout: 15000 });
+    await rollToGame(pair);
+    check((await pair.host.page.textContent('.emote-toggle')) === '반응', 'SQL 전 — 게임판 단추는 반응 그대로');
+    await hostWins(pair);
+    const boxes = [await takeBox(pair.host.page), await takeBox(pair.guest.page)];
+    check(boxes.every(Boolean), 'SQL 전에도 친구 대전 상자(화면에서 정함)');
+    await press(pair.guest.page, '.result-panel .res-actions .btn.primary');
+    const asked = await pair.host.page.waitForFunction(() => document.querySelector('.result-panel .res-action-note:not([hidden])')?.textContent === '케로로가 재대결을 신청했어요', null, { timeout: 10000 }).then(() => true, () => false);
+    check(asked, 'SQL 전에도 재대결 신청 알림(서버의 준비 표시로)');
+    await press(pair.guest.page, '.result-panel .res-actions .btn.ghost');
+    await pair.guest.page.waitForSelector('.lobby', { timeout: 15000 });
+    await pair.host.page.waitForFunction(() => document.querySelector('.result-panel .res-action-note:not([hidden])')?.textContent.includes('상대가 방을 나갔어요'), null, { timeout: 15000 }).catch(() => {});
+    const hostAction = await resultAction(pair.host.page);
+    check(hostAction.label === '대기실로' && !hostAction.hidden && hostAction.note.includes('같은 방 코드로'), `손님이 나가면 방장 결과 판 — 알림 · 대기실로 ${JSON.stringify(hostAction)}`);
+    check(Boolean(await pair.host.page.$('.result-panel')), '결과 판은 그대로(누르기 전에는 대기실로 바뀌지 않음)');
+    await sleep(300);
+    await pair.host.page.screenshot({ path: path.join(SHOTS, `${tag}-online-result-guest-left.png`) });
+    await press(pair.host.page, '.result-panel .res-actions .btn.primary');
+    const backRoom = await pair.host.page.waitForFunction((code) => document.querySelector('.room .seat:not(.is-me) .seat-name')?.textContent === '친구를 기다리는 중'
+      && [...document.querySelectorAll('.room .room-code b')].map((el) => el.textContent).join('') === code, pair.code, { timeout: 10000 }).then(() => true, () => false);
+    check(backRoom, '대기실로 — 같은 방 코드로 새 친구를 기다림');
+    check(!(await pair.host.page.$('.game')), '대기실로 가면 게임판은 걷힘');
+    await pair.host.context.close();
+    await pair.guest.context.close();
+    newSql = true;
+  }
+  check(leaked.length === 0, `끝까지 모르는 요청 없음${leaked.length ? ` — ${leaked.join(', ')}` : ''}`);
+  check(pageErrors.length === 0, `화면 · 콘솔 오류 없음${pageErrors.length ? ` — ${pageErrors.slice(0, 5).join(' | ')}` : ''}`);
 } finally {
   await browser?.close();
   server.kill();
