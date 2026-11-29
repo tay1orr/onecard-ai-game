@@ -1,5 +1,6 @@
 import { DEFAULT_EQUIPPED, FIRST_GAME_GIFT, cosmeticById, isOwnedItemId, newlyUnlockedByPass, newlyUnlockedCosmetics, normalizeEquipped } from './cosmetics.js';
 import { tierForXp, xpForMatch } from './season.js';
+import { RANK_UNITS } from './rank.js';
 
 export const LEGACY_RECORD_KEY = 'onecard-record';
 export const LEGACY_BACKUP_KEY = 'onecard-record-backup-v1';
@@ -55,27 +56,22 @@ export const FRIEND_WIN_REWARDS = Object.freeze({ 1: 150, 2: 220, 3: 300, 4: 410
 // 친구 대전 승리 점수 — 판 점수와 보상 상자 기본 점수(11-29)가 함께 쓴다
 export const friendWinReward = (opponentStars) => FRIEND_WIN_REWARDS[Math.min(5, Math.max(1, safeInteger(opponentStars, 1)))];
 
-// 점수대별로 만나는 AI 난이도(단계: %) — 옛 ★1~★8 표를 20단계로 펴되 점수대마다 판당 기대 점수(판 + 상자)는 옛 표와 같게 맞췄다
-// (가운데 단계 둘레로 3~5가지, 계산은 tests/economy-sim.mjs 의 가정 승률로). 5만 점 아래(학생 점수대)는 옛 표처럼 카드를 세는 AI(9단계부터 섞임)가 안 나오게 8단계까지.
-// 100만 점을 넘으면 왕관 5단계까지
+// 만나는 AI 난이도(단계: %) — 내 단계(core/rank.js 20단계)마다 표 하나, 늘 내 단계보다 높은 상대만
+// (11-29 선생님 「계급 올랐을 때 붙는 상대 잘 나오는지」 · 「계급을 좀 더 올려도 돼, 내 계급보다 낮은 상대만 안 만나면 돼, 같은 계급도 안 만나도 될 듯」).
+// 한 단계 위 50% · 두 단계 위 30% · 세 단계 위 20%. 위가 모자라면 남는 몫은 왕관 5 로 — 왕관 4 · 5 는 왕관 5 만(더 높은 단계가 없다).
+// 전에는 점수대 경계가 옛 별 점수(500 · 1,500 · … · 60만)라 단계가 19번 오르는 동안 그 자리에서 상대가 바뀐 것은 3번뿐이었고 왕관 3 · 4 는 평균 왕관 2 를 만났다.
+// 모의 실험(economy-sim 가정 승률, 400명): 0 → 100만 549 → 523판 · 루비 1까지 50 → 51판 · 왕관 1 → 5 192 → 174판
+const ABOVE_MINE = [50, 30, 20];
+const RANK_MINS = RANK_UNITS.flatMap((unit) => unit.thresholds);
 const band = (min, max, odds) => Object.freeze({ min, max, weights: Object.freeze(Array.from({ length: AI_LEVEL_COUNT }, (_, index) => odds[index + 1] || 0)) });
-export const MATCH_BANDS = Object.freeze([
-  band(0, 499, { 1: 54, 2: 37, 3: 9 }),
-  band(500, 1499, { 1: 22, 2: 41, 3: 29, 4: 8 }),
-  band(1500, 3499, { 1: 4, 2: 19, 3: 39, 4: 30, 5: 8 }),
-  band(3500, 6999, { 2: 3, 3: 19, 4: 39, 5: 30, 6: 9 }),
-  band(7000, 10999, { 3: 4, 4: 19, 5: 39, 6: 30, 7: 8 }),
-  band(11000, 14999, { 4: 6, 5: 25, 6: 40, 7: 24, 8: 5 }),
-  band(15000, 19999, { 5: 12, 6: 35, 7: 38, 8: 15 }),
-  band(20000, 49999, { 5: 3, 6: 20, 7: 43, 8: 34 }),
-  band(50000, 99999, { 6: 3, 7: 18, 8: 39, 9: 31, 10: 9 }),
-  band(100000, 199999, { 9: 11, 10: 34, 11: 39, 12: 16 }),
-  band(200000, 299999, { 10: 4, 11: 20, 12: 39, 13: 29, 14: 8 }),
-  band(300000, 399999, { 12: 4, 13: 19, 14: 39, 15: 30, 16: 8 }),
-  band(400000, 599999, { 14: 10, 15: 32, 16: 40, 17: 18 }),
-  band(600000, 999999, { 15: 9, 16: 30, 17: 39, 18: 19, 19: 3 }),
-  band(1000000, Number.POSITIVE_INFINITY, { 17: 13, 18: 37, 19: 37, 20: 13 }),
-]);
+export const MATCH_BANDS = Object.freeze(RANK_MINS.map((min, index) => {
+  const odds = {};
+  ABOVE_MINE.forEach((weight, step) => {
+    const level = Math.min(AI_LEVEL_COUNT, index + 2 + step); // 내 단계 = index + 1
+    odds[level] = (odds[level] || 0) + weight;
+  });
+  return band(min, index + 1 < RANK_MINS.length ? RANK_MINS[index + 1] - 1 : Number.POSITIVE_INFINITY, odds);
+}));
 
 // 내 별 — ★5 까지는 시즌 1 그대로, ★6 5만 · ★7 15만 · ★8 40만. 100만 점이 끝
 const PLAYER_STAR_THRESHOLDS = [0, 500, 1500, 3500, 11000, 50000, 150000, 400000];

@@ -185,9 +185,10 @@ const floorLoss = recordMatchResult({ won: false, opponentLevel: 1, matchId: 'fl
 assert.equal(floorLoss.profile.points, 0, '점수는 0 아래로 내려가지 않아야 함');
 assert.equal(floorLoss.delta, 0, '0점에서 패배하면 실제 점수 변화도 0으로 표시해야 함');
 const levelsOf = (weights) => Object.fromEntries(weights.map((weight, index) => [index + 1, weight]).filter(([, weight]) => weight > 0));
-assert.deepEqual(levelsOf(matchmakingWeights(0)), { 1: 54, 2: 37, 3: 9 }, '처음 점수대는 1~3단계(옛 ★1~★3 과 같은 몫)를 만나야 함');
-assert.deepEqual(levelsOf(matchmakingWeights(20000)), { 5: 3, 6: 20, 7: 43, 8: 34 }, '2만~5만 점은 5~8단계(금별 5 ~ 루비 3, 옛 ★4 · ★5 사이)를 만나야 함');
-assert.equal(selectAiOpponent(0, () => 0, [1, 1]).level, 2, '같은 AI가 세 번 연속 걸리려 하면 다른 가능한 단계로 바꿔야 함');
+// 11-29 부터 늘 내 단계보다 높은 상대(한 단계 위 50 · 두 단계 위 30 · 세 단계 위 20%)
+assert.deepEqual(levelsOf(matchmakingWeights(0)), { 2: 50, 3: 30, 4: 20 }, '처음(금별 1)은 금별 2 · 3 · 4 를 만나야 함');
+assert.deepEqual(levelsOf(matchmakingWeights(20000)), { 5: 50, 6: 30, 7: 20 }, '2만 점(금별 4)은 금별 5 · 루비 1 · 2 를 만나야 함');
+assert.equal(selectAiOpponent(0, () => 0, [2, 2]).level, 3, '같은 AI가 세 번 연속 걸리려 하면 다른 가능한 단계로 바꿔야 함');
 
 const cosmeticStorage = memoryStorage({
   [PROFILE_KEY]: JSON.stringify({ points: 1800, wins: 2, games: 3 }),

@@ -45,10 +45,14 @@ export function openMatchOdds(points) {
       h('small.mo-points', {}, `이기면 +${formatNumber(rewardForLevel(opponent.level))}점, 지면 ${formatNumber(lossForLevel(opponent.level))}점`),
       h('small.mo-desc', {}, opponent.status));
   });
+  // 상대 표는 내 단계마다 하나(11-29) — 다음 표가 지금과 같으면(왕관 4 → 5, 둘 다 왕관 5 만) 더 센 상대가 없다
+  const stronger = next && next.weights.some((weight, index) => weight !== weights[index]);
   const body = h('div.match-odds', {},
     h('p.mo-lead', {}, rankBadge(score), ` ${formatNumber(score)}점에서 만나는 AI 난이도예요.`),
     h('ol.mo-rows', {}, ...rows),
-    h('p.modal-note', {}, next ? `${formatNumber(next.min)}점부터 더 센 상대가 섞여요.` : '가장 센 상대까지 모두 만나요.'));
+    h('p.modal-note', {}, stronger
+      ? `늘 내 단계보다 높은 상대를 만나요.\n${rankForPoints(next.min).name}(${formatNumber(next.min)}점)가 되면 더 센 상대가 나와요.`
+      : '가장 센 왕관 5단계 상대를 만나요.'));
   return openModal({ title: '만나는 상대', body, className: 'is-odds', label: '만나는 상대' });
 }
 

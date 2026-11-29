@@ -17,7 +17,7 @@ export const stickerByKey = (key) => STICKERS.find((sticker) => sticker.key === 
 
 export function stickerPicker({ onPick }) {
   const panel = h('div.sticker-picker', { role: 'menu', 'aria-label': '반응 고르기' },
-    ...STICKERS.map((sticker) => h('button.sticker', { type: 'button', role: 'menuitem', 'aria-label': sticker.label, onClick: () => onPick(sticker.key) },
+    ...STICKERS.map((sticker) => h('button.sticker', { type: 'button', role: 'menuitem', 'aria-label': sticker.label, title: sticker.label, onClick: () => onPick(sticker.key) },
       h('img', { src: img(sticker.motif), alt: '' }), h('small', {}, sticker.label))));
   return panel;
 }

@@ -4,6 +4,7 @@ import { h } from './dom.js';
 
 export const CHAT_MAX = 40; // 서버(onecard_send_chat)와 같은 길이
 const KEEP = 30;
+const FEED = 3; // 게임판 작은 채팅 줄 — 최근 세 마디
 
 export function createChat({ onSend }) {
   const empty = h('li.chat-empty', {}, '주고받은 말이 여기에 남아요');
@@ -11,6 +12,8 @@ export function createChat({ onSend }) {
   const input = h('input.text-input.chat-input', { type: 'text', maxlength: String(CHAT_MAX), placeholder: '한마디 보내기', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': '채팅에 쓸 말' });
   const send = h('button.btn.ghost.chat-send', { type: 'button', onClick: () => submit() }, '보내기');
   const el = h('section.chat', { 'aria-label': '채팅' }, log, h('div.chat-row', {}, input, send));
+  // 게임 중에도 보이는 최근 세 마디(11-29 선생님 「게임 하고 있는 중간에도 채팅이 작게라도 보이게」) — 기록을 옮겨 적은 것이라 읽어 주기는 기록 · 말풍선이 한다
+  const feed = h('div.chat-feed', { 'aria-hidden': 'true', hidden: true });
   const seen = new Set();
   let sending = false;
 
@@ -46,11 +49,14 @@ export function createChat({ onSend }) {
     log.append(h(`li.chat-line${mine ? '.is-me' : ''}`, {}, h('b', {}, mine ? '나' : name), h('span', {}, text)));
     while (log.children.length > KEEP) log.firstElementChild.remove();
     log.scrollTop = log.scrollHeight;
+    feed.append(h(`p.chat-feed-line${mine ? '.is-me' : ''}`, {}, h('b', {}, mine ? '나' : name), h('span', {}, text)));
+    while (feed.children.length > FEED) feed.firstElementChild.remove();
+    feed.hidden = false;
     return true;
   }
 
   // 옮겨 붙이면 스크롤이 맨 위로 돌아가므로 붙인 뒤 맨 아래(가장 최근 말)로
   const scrollEnd = () => { log.scrollTop = log.scrollHeight; };
 
-  return { el, input, add, scrollEnd };
+  return { el, input, add, scrollEnd, feed };
 }

@@ -3,6 +3,7 @@
   --cw: var(--cw-base);
   position: relative; height: 100dvh; overflow: hidden; isolation: isolate;
   display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr); /* 넓은 자식이 판 폭을 늘리지 않게 — 휴대폰에서 판이 화면보다 16px 넓어 오른쪽 단추 · 탁자 끝이 잘렸다(11-29) */
   background: var(--scene-base, var(--ink));
 }
 
@@ -43,9 +44,11 @@
 .portrait.is-thinking .portrait-img { animation: think-bob 0.9s ease-in-out infinite; }
 @keyframes think-bob { 50% { transform: translateY(-5px) rotate(-3deg); } }
 .who-text { display: flex; flex-direction: column; min-width: 0; }
-.who-line { display: flex; align-items: baseline; gap: 8px; }
+.who-line { display: flex; align-items: center; gap: 8px; }
 .who-name { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
-.who-stars { color: var(--gold); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
+.who-stars { display: inline-flex; align-items: center; gap: 4px; color: var(--gold); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
+/* 게임판 계급 그림 — 상대 · 나 모두 15.6 → 22px(11-29 선생님 「계급의 크기를 상대 것도 내 것도 지금보다 약간 더 크게」) */
+.who-stars .rank-badge img { width: 22px; height: 22px; }
 .who-status { color: var(--mute); font-size: 13px; min-height: 1.4em; }
 .who-count { display: flex; align-items: baseline; gap: 2px; margin-left: 6px; }
 .count-chip { font: 900 26px/1 var(--font-display); }
@@ -209,11 +212,31 @@
 .sticker:hover { background: rgba(255, 255, 255, 0.08); }
 .sticker img { width: 40px; height: 40px; object-fit: contain; }
 .sticker small { font-size: 12px; color: var(--chalk); font-weight: 700; }
-/* 채팅이 되는 서버 — 스티커 아래 채팅 칸(기록 · 쓰는 칸) */
-.sticker-picker.has-chat { width: min(300px, calc(100vw - 24px)); }
-.sticker-picker.has-chat .sticker { width: auto; }
-.sticker-picker .chat { grid-column: 1 / -1; width: auto; margin-top: 4px; }
-.sticker-picker .chat-log { max-height: 112px; }
+/* 게임 중 채팅 자리(친구 대전, 11-29 선생님 「게임 중에도 채팅이 작게라도 보이게」 · 「채팅창이 게임 중에는 너무 커서 적절하게」)
+   채팅 단추 아래 최근 세 마디(반투명, 새 말이 아래) — 누르면 그 자리에서 펴져 쓰는 칸 · 스티커 한 줄이 아래에 붙는다.
+   펴도 기록은 세 마디가 대신하고 스티커는 그림만(보내면 말풍선에 이름이 함께 나온다) — 전에는 큰 스티커 두 줄 · 기록 · 쓰는 칸이 휴대폰 탁자의 반을 덮었다 */
+.chat-dock {
+  position: absolute; right: clamp(12px, 2.4vw, 40px); top: calc(100% + 4px); z-index: 20; /* 상대 카드 바로 아래(휴대폰은 상대 카드 줄이 상대 칸 맨 아래) */
+  width: min(300px, calc(100vw - 24px)); display: grid; gap: 6px; pointer-events: none;
+}
+.chat-dock > * { pointer-events: auto; }
+.chat-feed {
+  justify-self: end; max-width: min(280px, 72vw); display: grid; gap: 2px; padding: 6px 10px; border-radius: 12px; cursor: pointer;
+  background: rgba(8, 10, 16, 0.6); color: var(--chalk); font-size: 13px; line-height: 1.35;
+}
+.chat-feed[hidden] { display: none; }
+.chat-feed-line { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.chat-feed-line b { margin-right: 6px; color: var(--mute); font-weight: 800; }
+.chat-feed-line.is-me b { color: var(--gold); }
+.chat-dock.is-open { padding: 8px; border-radius: var(--r-m); background: var(--ink-2); border: 1px solid var(--line-strong); box-shadow: var(--drop); }
+.chat-dock.is-open .chat-feed { justify-self: stretch; max-width: none; background: rgba(255, 255, 255, 0.05); cursor: default; }
+.chat-dock .sticker-picker { position: static; width: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; grid-template-columns: repeat(6, 1fr); gap: 2px; }
+.chat-dock .sticker { width: auto; padding: 4px 0; }
+.chat-dock .sticker img { width: 34px; height: 34px; }
+.chat-dock .sticker small { display: none; }
+.chat-dock .chat { order: -1; grid-column: 1 / -1; width: auto; margin-bottom: 2px; }
+.chat-dock .chat-log { display: none; }
+.chat-dock .chat-input, .chat-dock .chat-send { min-height: 40px; }
 
 /* 낸 카드 기록 */
 .history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 56vh; overflow: auto; }
@@ -369,6 +392,10 @@
   .rival-hand { grid-column: 1 / -1; grid-row: 2; justify-self: center; width: 92vw; height: calc(var(--cw) * 1.4 + 12px); }
   .portrait { width: 56px; }
   .who-status { display: none; }
+  /* 휴대폰은 계급 그림을 이름 아래 줄로 — 긴 이름 · 왕관 다섯 개도 채팅 단추와 겹치지 않게 */
+  .who-line { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .who-name { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who-stars .rank-badge img { width: 20px; height: 20px; }
   /* 휴대폰은 이름 · 별을 가리지 않게 얼굴 바로 아래로(상대 뒷면 몇 장만 잠깐 가림) */
   .bubble { left: 10px; top: 66px; max-width: 200px; font-size: 14px; border-radius: 4px 14px 14px 14px; }
   .rim { border-radius: 36px; max-height: none; min-height: 200px; }
@@ -377,9 +404,8 @@
   .attack-value { font-size: 26px; }
   .table-hint { font-size: 12px; bottom: 4%; white-space: normal; width: 90%; }
   .toy { width: calc(52px * var(--toy-size, 1)); }
-  .me-zone { grid-template-columns: 1fr; }
+  .me-zone { grid-template-columns: 1fr; padding-left: 0; padding-right: 0; } /* 손패(98vw)에 양옆 여백이 더해져 화면보다 넓었다 — 내 이름 칸은 따로 자리를 잡는다 */
   .me-zone .who { position: absolute; left: 12px; bottom: calc(var(--cw) * 1.4 + 40px); margin: 0; }
-  .me-zone .who-text { display: none; }
   .hand { width: 98vw; height: calc(var(--cw) * 1.4 + 40px); margin-bottom: max(10px, env(safe-area-inset-bottom)); }
   .slot { bottom: 12px; }
   .vs-stage { grid-template-columns: 1fr; gap: 8px; }

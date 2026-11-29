@@ -566,23 +566,41 @@ try {
     const guestRival = await rivalArt(guest.page);
     check(hostRival.includes('char-cinnamoroll') && guestRival.includes('char-mymelody'), `게임판 상대 얼굴 = 상대가 장착한 캐릭터(방장 화면 ${fileOf(hostRival)} · 손님 화면 ${fileOf(guestRival)})`);
     check((await host.page.textContent('.emote-toggle')) === '채팅', '반응 단추가 채팅 단추로');
-    // 게임 중 채팅 — 손님이 채팅 창에서 보냄 → 방장 화면 상대 말풍선 · 채팅 단추 숫자 1
+    // 게임 중 채팅(11-29 선생님 「게임 중에도 작게라도 보이게 · 채팅창이 너무 커서」) — 채팅 단추 아래 최근 세 마디가 늘 보이고,
+    // 누르면 그 자리에서 펴져 쓰는 칸 · 스티커 한 줄이 붙는다. 손님이 보냄 → 방장 화면 상대 말풍선 · 세 마디에 한 줄(보이므로 단추 숫자는 없음)
+    const feedBefore = await guest.page.evaluate(() => [...document.querySelectorAll('.chat-dock .chat-feed:not([hidden]) .chat-feed-line')].map((line) => line.textContent));
+    check(feedBefore.length === 2, `게임판 채팅 줄 — 대기실에서 주고받은 말이 창을 안 열어도 보임(${feedBefore.length}줄: ${feedBefore.join(' / ')})`);
     await press(guest.page, '.emote-toggle');
-    const gameChat = await guest.page.waitForSelector('.sticker-picker .chat-input', { timeout: 5000 }).then(() => true, () => false);
-    check(gameChat, '채팅 창에 채팅 칸');
+    const gameChat = await guest.page.waitForSelector('.chat-dock.is-open .sticker-picker .chat-input', { timeout: 5000 }).then(() => true, () => false);
+    check(gameChat, '채팅 단추를 누르면 그 자리에서 펴져 쓰는 칸이 붙음');
     if (gameChat) {
-      const carried = await guest.page.evaluate(() => document.querySelectorAll('.sticker-picker .chat-line').length);
-      check(carried === 2, `대기실에서 주고받은 말이 채팅 창 기록에 그대로(${carried}줄)`);
       await guest.page.fill('.sticker-picker .chat-input', '어디 한번 해 봐');
       await guest.page.press('.sticker-picker .chat-input', 'Enter');
       const bubble = await host.page.waitForFunction(() => document.querySelector('.rival-zone .bubble.is-on')?.textContent.includes('어디 한번 해 봐'), null, { timeout: 10000 }).then(() => true, () => false);
+      const hostFeed = await host.page.evaluate(() => [...document.querySelectorAll('.chat-dock .chat-feed:not([hidden]) .chat-feed-line')].map((line) => line.textContent));
       const badge = await host.page.evaluate(() => { const toggle = document.querySelector('.emote-toggle'); return toggle?.classList.contains('has-unread') ? toggle.dataset.unread : ''; });
       check(bubble, '게임 중 채팅 — 방장 화면 상대 얼굴 옆 말풍선에 손님 말');
-      check(badge === '1', `방장 채팅 단추에 안 읽은 말 1(${badge || '없음'})`);
+      check(hostFeed.length === 3 && hostFeed.at(-1).includes('어디 한번 해 봐') && !badge, `방장 게임판 채팅 줄 맨 아래에 새 말 · 보이므로 단추 숫자 없음(${hostFeed.join(' / ')} · 숫자 ${badge || '없음'})`);
+      // 편 창 크기 — 스티커 두 줄 · 기록 · 쓰는 칸이던 것을 세 마디 · 쓰는 칸 · 스티커 한 줄로(휴대폰 탁자를 덜 덮게)
+      const openBox = await guest.page.evaluate(() => { const box = document.querySelector('.chat-dock.is-open').getBoundingClientRect(); return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height, view: innerWidth }; });
+      check(openBox.height <= 190 && openBox.left >= 0 && openBox.right <= openBox.view, `편 채팅 창이 작고 화면 안(높이 ${Math.round(openBox.height)}px · 왼쪽 ${Math.round(openBox.left)} · 오른쪽 ${Math.round(openBox.right)}/${openBox.view})`);
       await sleep(300);
       await guest.page.screenshot({ path: path.join(SHOTS, `${tag}-online-game-chat.png`) });
       await host.page.screenshot({ path: path.join(SHOTS, `${tag}-online-game-bubble.png`) });
     }
+    await press(guest.page, '.emote-toggle');
+    // 접힌 세 마디 — 상대 카드 · 더미 · 덱을 가리지 않고, 누르면 다시 펴짐
+    const feedBox = await guest.page.evaluate(() => {
+      const rect = (selector) => { const el = document.querySelector(selector); if (!el) return null; const box = el.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; };
+      const overlap = (a, b) => Boolean(a && b) && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const feed = rect('.chat-dock .chat-feed');
+      const cards = [...document.querySelectorAll('.rival-hand .card, .rival-card')].map((el) => { const box = el.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; });
+      return { feed, view: innerWidth, open: Boolean(document.querySelector('.chat-dock.is-open')), hitsPile: overlap(feed, rect('.pile-area')), hitsRivalCards: cards.some((card) => overlap(feed, card)), hitsRivalWho: overlap(feed, rect('.rival-zone .who')) };
+    });
+    check(feedBox.feed && !feedBox.open && feedBox.feed.left >= 0 && feedBox.feed.right <= feedBox.view && !feedBox.hitsPile && !feedBox.hitsRivalCards && !feedBox.hitsRivalWho, `접힌 채팅 줄이 화면 안 · 더미 · 상대 카드 · 상대 이름을 안 가림 ${JSON.stringify(feedBox)}`);
+    await guest.page.screenshot({ path: path.join(SHOTS, `${tag}-online-game-feed.png`) });
+    await press(guest.page, '.chat-dock .chat-feed');
+    check(Boolean(await guest.page.$('.chat-dock.is-open .chat-input')), '채팅 줄을 눌러도 채팅 창이 펴짐');
     await press(guest.page, '.emote-toggle');
     // 판 끝 — 방장 승 → 두 사람 모두 보상 상자 → 결과 판(상자 줄)
     await hostWins(pair);

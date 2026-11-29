@@ -83,6 +83,7 @@ export function startOnline({ host, onExit, openRules }) {
   let presence = { host: true, guest: true };
   let closed = false; // 방을 나간 뒤 늦게 도착한 판은 그리지 않는다(로비 위에 판이 다시 그려지거나 결과가 기록되지 않게)
   let chat = null; // 채팅 칸 하나 — 대기실 · 채팅 창으로 옮겨 붙인다(11-29 SQL 을 넣은 서버에서만 만든다)
+  let chatDock = null; // 게임판 채팅 자리 — 채팅 단추 아래 최근 세 마디, 누르면 그 자리에서 펴진다(판마다 새 게임판에 옮겨 붙임)
   let unread = 0;
   let roomGone = false; // 방장이 나가 서버가 방을 지움
   let opponentLeft = false; // 게임 중에 상대가 나감(이번 판 결과 판까지)
@@ -231,6 +232,7 @@ export function startOnline({ host, onExit, openRules }) {
     table.setRival({ name: opponent?.nickname || '상대', rankPoints: opponent?.rating || 0, color: look.color, portrait: look.portrait, status: '' });
     table.setMe({ name: getSeatView(view).mine?.nickname || '나', portrait: avatar.portrait, points: profile.points, color: '#f2b544' });
     labelChatToggle();
+    mountChatDock();
   }
 
   function syncTable(view) {
@@ -576,22 +578,38 @@ export function startOnline({ host, onExit, openRules }) {
     diceOverlay = null;
   }
 
-  // ── 스티커 · 채팅 — 채팅이 되는 서버면 반응 단추가 채팅 단추가 되고, 창에 스티커와 채팅 칸이 함께 있다
+  // ── 스티커 · 채팅 — 채팅이 되는 서버면 반응 단추가 채팅 단추가 되고, 채팅 자리(최근 세 마디)가 펴지며 쓰는 칸 · 스티커 한 줄이 붙는다
+  // (11-29 선생님 「채팅창이 게임 하고 있는 중에는 너무 커서」 — 전에는 큰 스티커 두 줄 · 기록 · 쓰는 칸이 휴대폰 탁자의 반을 덮었다)
   function toggleStickers() {
     if (stickerPanel) { closeStickers(); return; }
     stickerPanel = stickerPicker({ onPick: (key) => { closeStickers(); run(() => client.sendEmote(key)); } });
     if (chat) {
+      mountChatDock();
       stickerPanel.classList.add('has-chat');
       stickerPanel.append(chat.el);
+      chatDock.append(stickerPanel);
+      chatDock.classList.add('is-open');
       setUnread(0);
+    } else {
+      table.rivalZone.append(stickerPanel);
     }
-    table.rivalZone.append(stickerPanel);
-    chat?.scrollEnd();
   }
 
   function closeStickers() {
     stickerPanel?.remove();
     stickerPanel = null;
+    chatDock?.classList.remove('is-open');
+  }
+
+  // 게임판에 채팅 자리 붙이기 — 판마다 게임판을 새로 만들므로 그때마다(채팅이 되는 서버에서만)
+  function mountChatDock() {
+    if (!chat || !table) return;
+    if (!chatDock) {
+      chatDock = h('div.chat-dock');
+      chatDock.append(chat.feed);
+      chat.feed.addEventListener('click', () => { if (!stickerPanel) toggleStickers(); });
+    }
+    if (chatDock.parentElement !== table.rivalZone) table.rivalZone.append(chatDock);
   }
 
   // 결과 화면 채팅 — 결과 판 오른쪽 위 채팅 단추로 판 안에 채팅 칸을 펴고 접는다
@@ -609,6 +627,7 @@ export function startOnline({ host, onExit, openRules }) {
     if (chat || view?.chat !== true) return;
     chat = createChat({ onSend: (text) => sendChat(text) });
     labelChatToggle();
+    mountChatDock();
   }
 
   function labelChatToggle() {
@@ -630,7 +649,7 @@ export function startOnline({ host, onExit, openRules }) {
     }
   }
 
-  // 받은 말 · 보낸 말 — 기록에 한 줄, 게임판이면 말한 사람 얼굴 옆 말풍선. 상대 말은 소리 · 채팅 칸이 안 보이면 채팅 단추에 숫자
+  // 받은 말 · 보낸 말 — 기록 · 게임판 최근 세 마디에 한 줄, 게임판이면 말한 사람 얼굴 옆 말풍선. 상대 말은 소리 · 말이 안 보이는 곳이면 채팅 단추에 숫자
   function showChat({ id, actorSeat, text }) {
     if (!chat || !applied || closed) return;
     const mine = actorSeat === applied.mySeat;
@@ -638,7 +657,9 @@ export function startOnline({ host, onExit, openRules }) {
     if (table) showSay(mine ? table.meBubble : table.rivalBubble, text);
     if (mine) return;
     play('pluck', { rate: 1.2, volume: 0.6 });
-    if (!chat.el.isConnected) setUnread(unread + 1); // 대기실 · 채팅 창 · 결과 판에 칸이 펴져 있으면 이미 보인다
+    // 대기실 · 채팅 창 · 결과 판에 칸이 펴져 있거나, 게임 중이라 최근 세 마디가 보이면 이미 보인다(결과 화면에서는 승리 장면 막이 덮음)
+    const seen = chat.el.isConnected || (chatDock?.isConnected && !resultPanel);
+    if (!seen) setUnread(unread + 1);
   }
 
   // 안 읽은 상대 말 수 — 게임판 채팅 단추와 결과 판 채팅 단추에 함께
