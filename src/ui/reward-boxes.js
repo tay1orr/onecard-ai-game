@@ -2,7 +2,8 @@
 // 빛은 몸통이 아니라 열린 입구에서 나온다(11-25 선생님). 좋은 상자(영웅 이상)는 흔들릴 때 뚜껑 틈으로 금빛이 새고, 열리면 입구에서 금빛 빛살이 위로 퍼진다(전설 이상은 빛기둥도).
 // 열리는 순간 입구에서 동전이 쏟아지고 점수 카드가 튀어나와 자리를 잡는다(11-25 선생님 「상자가 열리면서 뭔가 나와야지」). 아이템도 바로 뒤따라 나온다.
 // 기본 점수가 먼저 오르고, 배수(×2 · ×3 · ×5 · ×10) 도장이 찍히며 한 번 더 뛴다.
-// 고른 뒤 나머지 둘도 열어 무엇이 들어 있었는지 보여 준다. 내용은 미리 정해져 있고 고르는 것은 순수한 선택이다.
+// 고르지 않은 둘은 닫힌 채 흐려진다(11-29 선생님 「상자 열었을 때 다른 상자에 뭐 나왔는지 안 보여 주게」 — 전에는 둘도 열어 점수 · 아이템을 보였다).
+// 내용은 미리 정해져 있고 고르는 것은 순수한 선택이다.
 import gsap from 'gsap';
 import { Physics2DPlugin } from 'gsap/Physics2DPlugin';
 import { h, formatNumber } from './dom.js';
@@ -22,11 +23,6 @@ const COINS = { common: 6, rare: 8, epic: 10, legend: 12, mythic: 14 };
 // 열린 상자 그림에서 안쪽 빛이 나오는 입구(상자 칸에 대한 비율) — 빛 · 빛살 · 동전이 여기서 나온다. 열린 그림을 닫힌 몸통에 겹치는 자리는 fx.css .rb-open
 const OPENING = { x: 0.5, y: 0.25 };
 
-function peekLabel(box) {
-  const points = `${box.multiplier > 1 ? `×${box.multiplier} ` : ''}+${formatNumber(box.amount)}점`;
-  return box.itemId ? `${points} · ${cosmeticById(box.itemId)?.name || '아이템'}` : points;
-}
-
 export function openRewardBoxes({ host, boxes, won, veteran = 1, games = 0 }) {
   return new Promise((resolve) => {
     const reduced = settings.reduced();
@@ -37,7 +33,7 @@ export function openRewardBoxes({ host, boxes, won, veteran = 1, games = 0 }) {
       type: 'button', 'aria-label': `${index + 1}번 상자 열기`, dataset: { slot: index },
       onClick: () => pick(index),
     }, h('span.rb-shadow'), h('img.rb-art', { src: cut(BOX_ART), alt: '', draggable: 'false' }),
-    h('img.rb-open', { src: cut(BOX_OPEN_ART), alt: '', draggable: 'false' }), h('span.rb-peek'))); // 열린 그림은 미리 받아 숨겨 둔다(열 때 바로 바뀌게)
+    h('img.rb-open', { src: cut(BOX_OPEN_ART), alt: '', draggable: 'false' }))); // 열린 그림은 미리 받아 숨겨 둔다(열 때 바로 바뀌게)
     const row = h('div.rb-row', {}, ...buttons);
     const reveal = h('div.rb-reveal', { role: 'status', 'aria-live': 'polite' });
     const take = h('button.btn.primary.rb-take', { type: 'button', style: { visibility: 'hidden' } }, '받기'); // 자리는 처음부터 — 나중에 나타나며 열린 상자를 밀어 올리지 않게
@@ -240,17 +236,6 @@ export function openRewardBoxes({ host, boxes, won, veteran = 1, games = 0 }) {
       }
       reveal.removeAttribute('aria-busy');
       await content.play();
-      // 나머지 상자도 열어 보여 준다
-      await new Promise((done) => setTimeout(done, reduced ? 150 : 500));
-      buttons.forEach((button, other) => {
-        if (other === index) return;
-        const peek = button.querySelector('.rb-peek');
-        peek.textContent = peekLabel(boxes[other]);
-        peek.classList.add(`r-${boxes[other].rarity}`);
-        gsap.to(button.querySelector('.rb-art'), { opacity: 0.25, duration: 0.25 });
-        gsap.fromTo(peek, { y: 12, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, delay: other * 0.08, ease: 'power2.out' });
-      });
-      play('pluck', { rate: 1.3, volume: 0.5 });
       take.style.visibility = '';
       gsap.fromTo(take, { y: 12, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3 });
       take.focus();

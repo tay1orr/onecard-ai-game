@@ -258,10 +258,10 @@ check(repeats === 0, '바로 전 판과 같은 캐릭터는 다시 나오지 않
 check(new Set(shufflePersonas(4, seededPick(3)).map((persona) => persona.id)).size === 4, '로비 무대 캐릭터 넷은 서로 달라야 함');
 const rewards = Array.from({ length: AI_LEVEL_COUNT }, (_, index) => WIN_REWARDS[index + 1]);
 check(rewards.every((reward, index) => reward > 0 && reward % 10 === 0 && (index === 0 || reward > rewards[index - 1])), '센 단계일수록 승리 점수가 커야 함(10점 단위)');
-// 11-27 선생님 「친구 대전 · AI 대전 · 상자 점수 20퍼센트 정도 상향」 — 옛 ★ 자리 보상은 옛 값의 1.2배(10점 단위로 반올림)
+// 11-27 선생님 「친구 대전 · AI 대전 · 상자 점수 20퍼센트 정도 상향」 · 11-29 「게임하고 얻는 점수 20퍼센트 상향」 — 옛 ★ 자리 보상은 옛 값의 1.2 × 1.2배(10점 단위로 반올림)
 const OLD_STAR_REWARDS = [125, 180, 250, 340, 500, 700, 1000, 1400];
-check([1, 2, 3, 5, 8, 11, 15, 20].every((level, index) => Math.abs(WIN_REWARDS[level] - OLD_STAR_REWARDS[index] * 1.2) <= 5), `옛 ★1~★8 자리 승리 점수는 20% 올림 — ${[1, 2, 3, 5, 8, 11, 15, 20].map((level) => WIN_REWARDS[level]).join(' · ')}`);
-check([1, 2, 3, 4, 5].every((stars) => Math.abs(FRIEND_WIN_REWARDS[stars] - OLD_STAR_REWARDS[stars - 1] * 1.2) <= 5), '친구 대전 승리 점수도 20% 올림');
+check([1, 2, 3, 5, 8, 11, 15, 20].every((level, index) => Math.abs(WIN_REWARDS[level] - OLD_STAR_REWARDS[index] * 1.44) <= 5), `옛 ★1~★8 자리 승리 점수는 20%씩 두 번 올림 — ${[1, 2, 3, 5, 8, 11, 15, 20].map((level) => WIN_REWARDS[level]).join(' · ')}`);
+check([1, 2, 3, 4, 5].every((stars) => Math.abs(FRIEND_WIN_REWARDS[stars] - OLD_STAR_REWARDS[stars - 1] * 1.44) <= 5), '친구 대전 승리 점수도 20%씩 두 번 올림');
 check(Object.values(LOSS_PENALTIES).every((loss, index, list) => loss <= -60 && loss >= -160 && (index === 0 || loss <= list[index - 1])) && LOSS_PENALTIES[11] === -80 && LOSS_PENALTIES[15] === -120 && LOSS_PENALTIES[20] === -160, '잃는 점수는 옛 ★6 · ★7 · ★8 그대로(−80 · −120 · −160), 사이는 고르게');
 const eliteStorage = memoryStorage({ [PROFILE_KEY]: JSON.stringify({ points: 330000, peakPoints: 330000, wins: 700, games: 900 }) });
 const eliteWin = recordMatchResult({ won: true, opponentLevel: 15, mode: 'ai', matchId: 'elite-win' }, eliteStorage);
@@ -313,7 +313,7 @@ const itemClaim = claimRewardBox({ matchId: 'm-2', box: { amount: 1500, multipli
 check(itemClaim.item?.id === teddy.id && itemClaim.delta === 1500 && loadPlayerProfile(boxStorage).boxItems.includes(teddy.id), '아이템이 든 상자는 아이템과 점수를 함께 줘야 함');
 const againClaim = claimRewardBox({ matchId: 'm-3', box: { amount: 900, multiplier: 1, itemId: teddy.id } }, boxStorage);
 check(againClaim.item === null && againClaim.delta === 900, '이미 가진 아이템이면 점수만');
-check(claimRewardBox({ matchId: 'm-4', box: { amount: 999999 } }, boxStorage).delta === 36000, '상자 하나 점수는 3만 6천 점을 넘지 않음(11-27 점수 20% 올리며 상한도 함께)');
+check(claimRewardBox({ matchId: 'm-4', box: { amount: 999999 } }, boxStorage).delta === 43200, '상자 하나 점수는 4만 3,200점을 넘지 않음(11-27 · 11-29 점수를 20%씩 올리며 상한도 함께)');
 check(normalizeEquipped({ charms: [teddy.id] }, 330000, 0, [teddy.id]).charms[0] === teddy.id && normalizeEquipped({ charms: [teddy.id] }, 330000, 0, []).charms[0] === 'charm-classic', '상자 아이템은 가졌을 때만 장착');
 const mergedBox = mergeProfiles3({ boxItems: ['charm-box-hedgehog'], claimedBoxIds: ['box:a'] }, { boxItems: ['charm-box-duckling'], claimedBoxIds: ['box:b'] }, base);
 check(mergedBox.boxItems.length === 2 && mergedBox.claimedBoxIds.length === 2, '두 기기의 상자 아이템 · 받은 상자를 모두 남겨야 함');

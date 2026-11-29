@@ -62,8 +62,10 @@ export function mountToys({ layer, equipped, fx, onPlayed }) {
       onPlayed?.(toy.key);
     };
 
+    // zIndexBoost 를 끈다 — 켜 두면 누를 때마다 z-index 가 1000 넘게 붙어, 한 번 만진 장난감이 7 무늬 고르기 창 · 결과 판 위로 올라왔다(11-29 선생님).
+    // 끄는 동안 다른 장난감 위로 오는 것은 CSS .toy.is-dragging 이 한다
     const [draggable] = Draggable.create(button, {
-      bounds: layer, inertia: true, edgeResistance: 0.75, minimumMovement: 6,
+      bounds: layer, inertia: true, edgeResistance: 0.75, minimumMovement: 6, zIndexBoost: false,
       onClick: tap,
       onDragStart: () => button.classList.add('is-dragging'),
       onDragEnd: () => button.classList.remove('is-dragging'),

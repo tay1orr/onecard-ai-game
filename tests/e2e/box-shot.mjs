@@ -46,6 +46,15 @@ try {
   await page.waitForSelector('.rb-take:not([hidden])', { timeout: 15000 });
   await sleep(500);
   await page.screenshot({ path: path.join(root, `tests/e2e/_shots/${tag}-box-3-open.png`) });
+  // 고르지 않은 상자는 닫힌 채 — 무엇이 들어 있었는지(점수 · 아이템) 안 보임(11-29 선생님 「다른 상자에 뭐 나왔는지 안 보여 주게」)
+  const others = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.reward-boxes .rb-box')];
+    const text = document.querySelector('.reward-boxes').innerText;
+    return { opened: boxes.map((box) => getComputedStyle(box.querySelector('.rb-open')).opacity), leaks: ['2,020', '980', '×2'].filter((part) => text.includes(part)) };
+  });
+  const hidden = others.opened[0] === '0' && others.opened[2] === '0' && others.leaks.length === 0;
+  console.log(`${hidden ? '통과' : '실패'} 고르지 않은 상자는 닫힌 채 — 열린 그림 ${others.opened.join(' · ')} · 보인 내용 ${others.leaks.join(', ') || '없음'}`);
+  if (!hidden) process.exitCode = 1;
   console.log('상자 장면 찍음');
   await context.close();
 } finally {

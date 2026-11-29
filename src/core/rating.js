@@ -43,16 +43,17 @@ export const MAX_AI_STARS = 8;
 export const BONUS_MATCH_MULTIPLIER = 2;
 
 // AI 대전 승리 점수 — 옛 ★ 보상(125 · 180 · 250 · 340 · 500 · 700 · 1,000 · 1,400)을 단계 사이에 고르게 펴고
-// 20% 올림(11-27 선생님 「친구 대전 · AI 대전 · 상자 점수 20퍼센트 정도 상향」), 10점 단위
+// 20% 올림(11-27 선생님 「친구 대전 · AI 대전 · 상자 점수 20퍼센트 정도 상향」), 한 번 더 20%(11-29 선생님 「게임하고 얻는 점수 20퍼센트 상향」), 10점 단위.
+// 상자 기본 점수도 이 값을 따라 함께 오른다(core/reward-box.js boxBase). 잃는 점수는 그대로
 export const WIN_REWARDS = Object.freeze({
-  1: 150, 2: 220, 3: 300, 4: 350, 5: 410, 6: 470, 7: 540, 8: 600, 9: 680, 10: 760,
-  11: 840, 12: 930, 13: 1020, 14: 1110, 15: 1200, 16: 1300, 17: 1390, 18: 1490, 19: 1580, 20: 1680,
+  1: 180, 2: 260, 3: 360, 4: 420, 5: 490, 6: 560, 7: 650, 8: 720, 9: 820, 10: 910,
+  11: 1010, 12: 1120, 13: 1220, 14: 1330, 15: 1440, 16: 1560, 17: 1670, 18: 1790, 19: 1900, 20: 2020,
 });
 // 지면 −50점, 9단계부터 조금씩 더 잃는다(옛 ★6 −80 · ★7 −120 · ★8 −160 그대로 — 잃는 점수는 올리지 않음)
 export const LOSS_PENALTY = -50;
 export const LOSS_PENALTIES = Object.freeze({ 9: -60, 10: -70, 11: -80, 12: -90, 13: -100, 14: -110, 15: -120, 16: -130, 17: -140, 18: -140, 19: -150, 20: -160 });
-// 친구 대전 승리 점수 — 상대 점수의 별(★1~★5, 서로 점수 몰아주기 막기로 ★5 까지). 옛 125 · 180 · 250 · 340 · 500 에서 20% 올림
-export const FRIEND_WIN_REWARDS = Object.freeze({ 1: 150, 2: 220, 3: 300, 4: 410, 5: 600 });
+// 친구 대전 승리 점수 — 상대 점수의 별(★1~★5, 서로 점수 몰아주기 막기로 ★5 까지). 옛 125 · 180 · 250 · 340 · 500 에서 20% 올림(11-27) · 한 번 더 20%(11-29)
+export const FRIEND_WIN_REWARDS = Object.freeze({ 1: 180, 2: 260, 3: 360, 4: 490, 5: 720 });
 // 친구 대전 승리 점수 — 판 점수와 보상 상자 기본 점수(11-29)가 함께 쓴다
 export const friendWinReward = (opponentStars) => FRIEND_WIN_REWARDS[Math.min(5, Math.max(1, safeInteger(opponentStars, 1)))];
 
@@ -232,8 +233,8 @@ export function recordMatchResult({ won, opponentLevel = 1, opponentStars = 1, m
 }
 
 // 보상 상자 받기 — 판마다 한 번(matchId). 점수는 늘 받고(기본 × 배수), 상자 전용 아이템이 함께 들어 있으면 그것도 받는다.
-// 한 상자 점수 상한 3만 6천 점(20단계 · 보너스판 · 판수 ×2 · ×10 이 겹쳐도 넘지 않음 — 11-27 점수 20% 올리며 상한도 함께)
-export const BOX_POINTS_CAP = 36000;
+// 한 상자 점수 상한 4만 3,200점(20단계 · 보너스판 · 판수 ×2 · ×10 이 겹쳐도 넘지 않음 — 11-27 · 11-29 점수를 20%씩 올리며 상한도 함께)
+export const BOX_POINTS_CAP = 43200;
 export function claimRewardBox({ matchId, box }, storage = defaultStorage()) {
   const profile = loadPlayerProfile(storage);
   const id = `box:${String(matchId || '')}`;

@@ -43,12 +43,15 @@
 .portrait-img { position: absolute; inset: 0 4% 0; width: 92%; height: 100%; object-fit: contain; object-position: 50% 100%; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45)); }
 .portrait.is-thinking .portrait-img { animation: think-bob 0.9s ease-in-out infinite; }
 @keyframes think-bob { 50% { transform: translateY(-5px) rotate(-3deg); } }
-.who-text { display: flex; flex-direction: column; min-width: 0; }
-.who-line { display: flex; align-items: center; gap: 8px; }
-.who-name { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
-.who-stars { display: inline-flex; align-items: center; gap: 4px; color: var(--gold); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
+/* 이름 · 계급 · 점수를 한 줄씩(11-29 선생님 「계급 뱃지 나오고 그 밑줄에 점수」). 칸 폭은 계급 그림 다섯 개 자리를 늘 잡아 두어
+   계급이 올라 그림이 늘어도 옆의 카드 장수가 밀리지 않는다. 긴 이름은 말줄임 */
+.who-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 118px; }
+.who-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; }
+.who-stars { display: inline-flex; align-items: center; color: var(--gold); font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
+.who-stars:empty, .who-points:empty { display: none; }
 /* 게임판 계급 그림 — 상대 · 나 모두 15.6 → 22px(11-29 선생님 「계급의 크기를 상대 것도 내 것도 지금보다 약간 더 크게」) */
 .who-stars .rank-badge img { width: 22px; height: 22px; }
+.who-points { color: var(--gold); font-size: 12px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .who-status { color: var(--mute); font-size: 13px; min-height: 1.4em; }
 .who-count { display: flex; align-items: baseline; gap: 2px; margin-left: 6px; }
 .count-chip { font: 900 26px/1 var(--font-display); }
@@ -386,23 +389,24 @@
 @media (max-width: 760px) {
   .game-top { padding-top: 8px; }
   .match-sub { display: none; }
-  .rival-zone { grid-template-columns: 1fr auto; grid-template-rows: auto auto; min-height: 0; padding-top: 4px; }
+  .rival-zone { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; min-height: 0; padding-top: 4px; }
   .rival-zone .who { grid-column: 1; grid-row: 1; }
   .emote-toggle { grid-column: 2; grid-row: 1; }
   .rival-hand { grid-column: 1 / -1; grid-row: 2; justify-self: center; width: 92vw; height: calc(var(--cw) * 1.4 + 12px); }
   .portrait { width: 56px; }
   .who-status { display: none; }
-  /* 휴대폰은 계급 그림을 이름 아래 줄로 — 긴 이름 · 왕관 다섯 개도 채팅 단추와 겹치지 않게 */
-  .who-line { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .who-name { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 휴대폰 — 그림 다섯 개 자리 104px · 긴 이름은 화면 폭의 38%에서 말줄임(폭 360 에서 두 자리 장수까지 채팅 단추와 안 겹침) */
+  .who-text { min-width: 106px; }
+  .who-name { max-width: 38vw; }
   .who-stars .rank-badge img { width: 20px; height: 20px; }
+  .rival-zone .who { min-width: 0; }
   /* 휴대폰은 이름 · 별을 가리지 않게 얼굴 바로 아래로(상대 뒷면 몇 장만 잠깐 가림) */
   .bubble { left: 10px; top: 66px; max-width: 200px; font-size: 14px; border-radius: 4px 14px 14px 14px; }
   .rim { border-radius: 36px; max-height: none; min-height: 200px; }
   .pile-area { gap: 26px; top: 47%; }
   .attack-meter { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%) rotate(-4deg); min-width: 0; padding: 4px 10px; flex-direction: row; gap: 6px; }
   .attack-value { font-size: 26px; }
-  .table-hint { font-size: 12px; bottom: 4%; white-space: normal; width: 90%; }
+  .table-hint { font-size: 12px; bottom: calc(4% + 40px); white-space: normal; width: 90%; } /* 탁자 아래 끝에 걸친 내 이름 · 계급 · 점수(11-29 세 줄)를 가리지 않게 조금 위로 */
   .toy { width: calc(52px * var(--toy-size, 1)); }
   .me-zone { grid-template-columns: 1fr; padding-left: 0; padding-right: 0; } /* 손패(98vw)에 양옆 여백이 더해져 화면보다 넓었다 — 내 이름 칸은 따로 자리를 잡는다 */
   .me-zone .who { position: absolute; left: 12px; bottom: calc(var(--cw) * 1.4 + 40px); margin: 0; }

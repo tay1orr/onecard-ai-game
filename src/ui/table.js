@@ -45,13 +45,15 @@ export function createTable({ mode = 'ai', onPlay, onDraw, onPileTap, onExit, on
   const rivalBubble = h('div.bubble', { role: 'status', 'aria-live': 'polite' });
   const rivalName = h('strong.who-name', {}, '');
   const rivalStars = h('span.who-stars', {}, '');
+  const rivalPoints = h('small.who-points', {}, ''); // 친구 대전만(AI 는 점수가 없음)
   const rivalCount = h('b.count-chip', {}, '5');
   const rivalStatus = h('span.who-status', {}, '');
   const rivalPortrait = h('div.portrait', {}, h('div.portrait-disc'), rivalImg);
   const rivalHand = h('div.rival-hand', { 'aria-label': '상대 카드' });
   const emoteToggle = mode === 'online' || onEmoteToggle ? h('button.emote-toggle', { type: 'button', 'aria-label': '반응 보내기', onClick: () => onEmoteToggle?.() }, '반응') : null;
   const rivalZone = h('section.zone.rival-zone', { 'aria-label': '상대' },
-    h('div.who', {}, rivalPortrait, h('div.who-text', {}, h('div.who-line', {}, rivalName, rivalStars), rivalStatus), h('div.who-count', {}, rivalCount, h('small', {}, '장'))),
+    // 이름 · 계급 · 점수를 한 줄씩(11-29 선생님 「계급 뱃지 나오고 그 밑줄에 점수」 — 계급 그림이 늘어도 점수 · 카드 장수가 옆으로 밀리지 않게)
+    h('div.who', {}, rivalPortrait, h('div.who-text', {}, rivalName, rivalStars, rivalPoints, rivalStatus), h('div.who-count', {}, rivalCount, h('small', {}, '장'))),
     rivalBubble,
     rivalHand,
     emoteToggle,
@@ -80,12 +82,13 @@ export function createTable({ mode = 'ai', onPlay, onDraw, onPileTap, onExit, on
   const meImg = h('img.portrait-img', { alt: '', draggable: 'false' });
   const meName = h('strong.who-name', {}, '나');
   const meStars = h('span.who-stars', {}, '');
+  const mePoints = h('small.who-points', {}, '');
   const meCount = h('b.count-chip', {}, '5');
   const meStatus = h('span.who-status', {}, '');
   const meBubble = h('div.bubble.me-bubble', { role: 'status' });
   const hand = h('div.hand', { role: 'group', 'aria-label': '내 카드' });
   const meZone = h('section.zone.me-zone', { 'aria-label': '나' },
-    h('div.who', {}, h('div.portrait.small', {}, h('div.portrait-disc'), meImg), h('div.who-text', {}, h('div.who-line', {}, meName, meStars), meStatus), h('div.who-count', {}, meCount, h('small', {}, '장'))),
+    h('div.who', {}, h('div.portrait.small', {}, h('div.portrait-disc'), meImg), h('div.who-text', {}, meName, meStars, mePoints, meStatus), h('div.who-count', {}, meCount, h('small', {}, '장'))),
     meBubble,
     hand);
 
@@ -423,6 +426,7 @@ export function createTable({ mode = 'ai', onPlay, onDraw, onPileTap, onExit, on
       rivalName.textContent = name;
       if (rankPoints != null) rivalStars.replaceChildren(rankBadge(rankPoints));
       else rivalStars.replaceChildren(...(aiLevel ? [aiBadge(aiLevel)] : [])); // 그림이 없으면 단계 이름 글자
+      rivalPoints.textContent = rankPoints != null ? `${formatNumber(rankPoints)}점` : ''; // 친구 점수도(11-29 선생님 「친구 대전 때는 친구 점수도 보이게」)
       rivalStatus.textContent = status || '';
       rivalZone.style.setProperty('--who-color', color);
       rivalImg.src = cut(portrait);
@@ -430,7 +434,8 @@ export function createTable({ mode = 'ai', onPlay, onDraw, onPileTap, onExit, on
     setRivalStatus(text) { rivalStatus.textContent = text || ''; },
     setMe({ name = '나', portrait, points, color }) {
       meName.textContent = name;
-      meStars.replaceChildren(...(points != null ? [rankBadge(points), ` ${formatNumber(points)}점`] : []));
+      meStars.replaceChildren(...(points != null ? [rankBadge(points)] : []));
+      mePoints.textContent = points != null ? `${formatNumber(points)}점` : '';
       meImg.src = cut(portrait);
       if (color) meZone.style.setProperty('--who-color', color);
     },
