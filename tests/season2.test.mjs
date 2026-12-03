@@ -264,7 +264,10 @@ const rewards = Array.from({ length: AI_LEVEL_COUNT }, (_, index) => WIN_REWARDS
 check(rewards.every((reward, index) => reward > 0 && reward % 10 === 0 && (index === 0 || reward > rewards[index - 1])), '센 단계일수록 승리 점수가 커야 함(10점 단위)');
 // 11-27 선생님 「친구 대전 · AI 대전 · 상자 점수 20퍼센트 정도 상향」 · 11-29 「게임하고 얻는 점수 20퍼센트 상향」 — 옛 ★ 자리 보상은 옛 값의 1.2 × 1.2배(10점 단위로 반올림)
 const OLD_STAR_REWARDS = [125, 180, 250, 340, 500, 700, 1000, 1400];
-check([1, 2, 3, 5, 8, 11, 15, 20].every((level, index) => Math.abs(WIN_REWARDS[level] - OLD_STAR_REWARDS[index] * 1.44) <= 5), `옛 ★1~★8 자리 승리 점수는 20%씩 두 번 올림 — ${[1, 2, 3, 5, 8, 11, 15, 20].map((level) => WIN_REWARDS[level]).join(' · ')}`);
+check([[11, 5], [15, 6], [20, 7]].every(([level, star]) => Math.abs(WIN_REWARDS[level] - OLD_STAR_REWARDS[star] * 1.44) <= 5), `옛 ★6~★8 자리(11 · 15 · 20단계) 승리 점수는 20%씩 두 번 올림 — ${[11, 15, 20].map((level) => WIN_REWARDS[level]).join(' · ')}`);
+// 12-04 선생님 「아래 계급만 올려」(상대를 내 단계 ±2 로 만나며 아래 상대 점수가 적어 루비 1까지 43 → 55판) — 1~6단계는 11-29 값의 1.3배(10점 단위), 7 · 8단계는 9단계보다 낮게 770 · 800
+const LOW_1129 = [180, 260, 360, 420, 490, 560];
+check(LOW_1129.every((reward, index) => WIN_REWARDS[index + 1] === Math.round((reward * 1.3) / 10) * 10) && WIN_REWARDS[7] === 770 && WIN_REWARDS[8] === 800 && WIN_REWARDS[8] < WIN_REWARDS[9], `1~8단계 승리 점수는 12-04 에 올림 — ${Array.from({ length: 9 }, (_, index) => WIN_REWARDS[index + 1]).join(' · ')}`);
 check([1, 2, 3, 4, 5].every((stars) => Math.abs(FRIEND_WIN_REWARDS[stars] - OLD_STAR_REWARDS[stars - 1] * 1.44) <= 5), '친구 대전 승리 점수도 20%씩 두 번 올림');
 check(Object.values(LOSS_PENALTIES).every((loss, index, list) => loss <= -60 && loss >= -160 && (index === 0 || loss <= list[index - 1])) && LOSS_PENALTIES[11] === -80 && LOSS_PENALTIES[15] === -120 && LOSS_PENALTIES[20] === -160, '잃는 점수는 옛 ★6 · ★7 · ★8 그대로(−80 · −120 · −160), 사이는 고르게');
 const eliteStorage = memoryStorage({ [PROFILE_KEY]: JSON.stringify({ points: 330000, peakPoints: 330000, wins: 700, games: 900 }) });

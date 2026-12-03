@@ -161,20 +161,21 @@ assert.deepEqual(JSON.parse(legacyStorage.getItem(LEGACY_RECORD_KEY)), { wins: 1
 assert.ok(legacyStorage.getItem(PROFILE_KEY), '새 프로필을 별도 키로 저장해야 함');
 
 // AI 난이도 단계(11-27 20단계) — 옛 ★1~★5 자리(1 · 2 · 3 · 5 · 8단계)의 보상은 옛 125 · 180 · 250 · 340 · 500 에서 20%씩 두 번 올림(11-27 · 11-29)
-assert.deepEqual([1, 2, 3, 5, 8].map(rewardForLevel), [180, 260, 360, 490, 720], '상대 난이도 단계별 승리 보상(옛 ★1~★5 자리, 20%씩 두 번 올림)을 적용해야 함');
+// 12-04 「아래 계급만 올려」 — 1~6단계 30% 더, 7 · 8단계는 9단계(820)보다 낮게 770 · 800
+assert.deepEqual([1, 2, 3, 5, 8].map(rewardForLevel), [230, 340, 470, 640, 800], '상대 난이도 단계별 승리 보상(옛 ★1~★5 자리, 12-04 아래 단계 올림)을 적용해야 함');
 const firstWin = recordMatchResult({ won: true, opponentLevel: 8, mode: 'ai', matchId: 'ai-safe-1' }, legacyStorage);
-assert.deepEqual([firstWin.delta, firstWin.profile.points, firstWin.profile.wins, firstWin.profile.games], [720, 720, 13, 21], '8단계(옛 5성) 승리는 기존 기록 위에 점수와 승리를 더해야 함');
+assert.deepEqual([firstWin.delta, firstWin.profile.points, firstWin.profile.wins, firstWin.profile.games], [800, 800, 13, 21], '8단계(옛 5성) 승리는 기존 기록 위에 점수와 승리를 더해야 함');
 const duplicateWin = recordMatchResult({ won: true, opponentLevel: 8, mode: 'ai', matchId: 'ai-safe-1' }, legacyStorage);
 assert.deepEqual([duplicateWin.duplicate, duplicateWin.profile.wins, duplicateWin.profile.games], [true, 13, 21], '같은 경기 결과는 중복 반영하지 않아야 함');
 const fixedLoss = recordMatchResult({ won: false, opponentLevel: 8, mode: 'ai', matchId: 'ai-safe-2' }, legacyStorage);
-assert.deepEqual([fixedLoss.delta, fixedLoss.profile.points, fixedLoss.profile.games], [-50, 670, 22], '8단계까지는 패배가 50점만 차감해야 함');
+assert.deepEqual([fixedLoss.delta, fixedLoss.profile.points, fixedLoss.profile.games], [-50, 750, 22], '8단계까지는 패배가 50점만 차감해야 함');
 assert.deepEqual(JSON.parse(legacyStorage.getItem(LEGACY_RECORD_KEY)), { wins: 13, games: 22, nickname: '기존 플레이어' }, '새 결과 반영 뒤에도 기존 키의 승수·판수와 추가 필드를 보존해야 함');
 
 const bonusStorage = memoryStorage();
 const bonusWin = recordMatchResult({ won: true, opponentLevel: 3, mode: 'ai', matchId: 'bonus-win', bonusMultiplier: 2 }, bonusStorage);
-assert.deepEqual([bonusWin.baseDelta, bonusWin.delta, bonusWin.bonusMultiplier, bonusWin.profile.points], [360, 720, 2, 720], '보너스판 승리는 기본 승리 보상을 2배로 지급해야 함');
+assert.deepEqual([bonusWin.baseDelta, bonusWin.delta, bonusWin.bonusMultiplier, bonusWin.profile.points], [470, 940, 2, 940], '보너스판 승리는 기본 승리 보상을 2배로 지급해야 함');
 const bonusLoss = recordMatchResult({ won: false, opponentLevel: 8, mode: 'ai', matchId: 'bonus-loss', bonusMultiplier: 2 }, bonusStorage);
-assert.deepEqual([bonusLoss.delta, bonusLoss.bonusMultiplier, bonusLoss.profile.points], [-50, 2, 670], '보너스판에서 져도 패배 차감은 2배가 아니어야 함');
+assert.deepEqual([bonusLoss.delta, bonusLoss.bonusMultiplier, bonusLoss.profile.points], [-50, 2, 890], '보너스판에서 져도 패배 차감은 2배가 아니어야 함');
 assert.equal(bonusMatchChance(0), 0.2, '초기 보너스판 확률은 20%여야 함');
 assert.equal(bonusMatchChance(40000), 0.15, '고점 보너스판 확률은 15%까지 완만히 줄어야 함');
 assert.equal(rollBonusMatch(0, () => 0.19), true, '확률 안쪽이면 보너스판이 등장해야 함');
