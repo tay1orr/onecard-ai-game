@@ -1,10 +1,12 @@
 import { SUITS } from './game-engine.js';
 import { chooseEliteMove, ELITE_KEYS } from './ai-elite.js';
 
-// AI 엔진 — star1~star5 는 카드 점수, star6 은 카드 세기, star7 · search… · star8 은 공개 정보에 맞는 판을 뽑아 끝까지 두어 봄(ai-elite.js)
-// AI 난이도 20단계(lv1~lv20, 11-27) — 옛 ★1~★8 은 1 · 2 · 3 · 5 · 8 · 11 · 15 · 20단계에 그대로 두고,
-// 사이 단계는 이웃 두 엔진을 수마다 정한 비율(mix = 센 쪽을 쓸 확률)로 섞어 세기가 고르게 오르게 한다.
-// 16~19단계는 7성과 8성 사이로 뽑아 보는 판 · 시간 · 후보를 늘린다. 어느 단계든 상대 손패 · 덱 내용은 보지 않는다
+// AI 엔진 — star1~star5 는 카드 점수, star6 은 카드 세기, star7 · star8 은 공개 정보에 맞는 판을 뽑아 끝까지 두어 봄(ai-elite.js)
+// AI 난이도 20단계(lv1~lv20, 11-27) — 수마다 정한 몫으로 엔진을 골라 세기가 고르게 오르게 한다. 어느 단계든 상대 손패 · 덱 내용은 보지 않는다.
+// base = 기본 엔진 · up = 섞는 센 엔진 · mix = up 을 쓰는 몫 · slip = 쉬운 수(SLIP_ENGINE = 8단계 엔진)를 두는 몫, 나머지는 base.
+// 12-03 선생님 「난이도가 너무 높아」 → 9~20단계를 낮춰 다시 폄(1~8단계는 그대로):
+// 가장 센 20단계가 옛 15단계(star7)쯤이 되게 star8 은 단계에서 빼고, 13~20단계는 열 수에 한 수를 쉬운 수로 둔다(사람처럼 가끔 실수)
+export const SLIP_ENGINE = 'star5';
 export const AI_LEVELS = Object.freeze([
   { level: 1, base: 'star1', summary: '낼 수 있는 카드 중 아무거나' },
   { level: 2, base: 'star2', summary: '점수 높은 절반 중 아무거나' },
@@ -14,26 +16,29 @@ export const AI_LEVELS = Object.freeze([
   { level: 6, base: 'star4', up: 'star5', mix: 1 / 3, summary: '4성에 5성 1/3' },
   { level: 7, base: 'star4', up: 'star5', mix: 2 / 3, summary: '4성에 5성 2/3' },
   { level: 8, base: 'star5', summary: '한 수 앞 점수 · 가끔 차선' },
-  { level: 9, base: 'star5', up: 'star6', mix: 1 / 3, summary: '5성에 6성 1/3' },
-  { level: 10, base: 'star5', up: 'star6', mix: 2 / 3, summary: '5성에 6성 2/3' },
-  { level: 11, base: 'star6', summary: '나온 카드를 세고 상대가 못 낸 무늬를 기억 · 막기 카드를 아낌' },
-  { level: 12, base: 'star6', up: 'star7', mix: 1 / 4, summary: '6성에 7성 1/4' },
-  { level: 13, base: 'star6', up: 'star7', mix: 1 / 2, summary: '6성과 7성 반반' },
-  { level: 14, base: 'star6', up: 'star7', mix: 3 / 4, summary: '6성에 7성 3/4' },
-  { level: 15, base: 'star7', summary: '보이는 정보에 맞는 판을 여러 벌 뽑아 후보 수마다 끝까지 두어 봄' },
-  { level: 16, base: 'search80', summary: '판 80벌까지 · 후보 6' },
-  { level: 17, base: 'search140', summary: '판 140벌까지 · 후보 6' },
-  { level: 18, base: 'search210', summary: '판 210벌까지 · 후보 7 · 좋은 후보에 몰아 씀' },
-  { level: 19, base: 'search300', summary: '판 300벌까지 · 후보 8 · 좋은 후보에 몰아 씀' },
-  { level: 20, base: 'star8', summary: '7성보다 열 배 넘게 두어 보고, 좋은 후보에 판을 몰아 씀' },
+  { level: 9, base: 'star5', up: 'star6', mix: 0.2, summary: '5성 수에 카드 세기(6성) 20%' },
+  { level: 10, base: 'star5', up: 'star6', mix: 0.4, summary: '카드 세기 40%' },
+  { level: 11, base: 'star5', up: 'star6', mix: 0.6, summary: '카드 세기 60%' },
+  { level: 12, base: 'star5', up: 'star6', mix: 0.8, summary: '카드 세기 80%' },
+  { level: 13, base: 'star6', up: 'star7', mix: 0.1, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기(7성) 10% · 나머지 카드 세기' },
+  { level: 14, base: 'star6', up: 'star7', mix: 0.2, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 20%' },
+  { level: 15, base: 'star6', up: 'star7', mix: 0.3, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 30%' },
+  { level: 16, base: 'star6', up: 'star7', mix: 0.4, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 40%' },
+  { level: 17, base: 'star6', up: 'star7', mix: 0.5, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 50%' },
+  { level: 18, base: 'star6', up: 'star7', mix: 0.6, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 60%' },
+  { level: 19, base: 'star6', up: 'star7', mix: 0.75, slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 75%' },
+  { level: 20, base: 'star7', slip: 0.1, summary: '쉬운 수 10% · 끝까지 두어 보기 90%(옛 15단계쯤)' },
 ].map((plan) => Object.freeze(plan)));
 
-// 이번 수에 쓸 엔진 — 단계 키(lv1~lv20)는 위 표로, 옛 키(star1~star8 · easy · normal · hard)는 그대로
+// 이번 수에 쓸 엔진 — 단계 키(lv1~lv20)는 위 표로(난수 하나: 쉬운 수 → 센 엔진 → 기본 차례), 옛 키(star1~star8 · easy · normal · hard)는 그대로
 export function engineFor(difficulty, random = Math.random) {
   const match = /^lv(\d{1,2})$/.exec(String(difficulty));
   if (!match) return difficulty;
   const plan = AI_LEVELS[Math.min(AI_LEVELS.length, Math.max(1, Number(match[1]))) - 1];
-  return plan.up && random() < plan.mix ? plan.up : plan.base;
+  const roll = random();
+  const slip = plan.slip || 0;
+  if (roll < slip) return SLIP_ENGINE;
+  return plan.up && roll < slip + plan.mix ? plan.up : plan.base;
 }
 
 export function chooseAiMove(game, difficulty = 'normal', random = Math.random) {

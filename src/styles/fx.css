@@ -208,7 +208,7 @@
 .mo-chance { font: 900 20px/1 var(--font-display); color: var(--gold); font-variant-numeric: tabular-nums; }
 .mo-points { grid-column: 1 / -1; color: #d7deeb; font-size: 13px; font-variant-numeric: tabular-nums; }
 .mo-desc { grid-column: 1 / -1; color: var(--mute); font-size: 13px; }
-.is-odds .modal-note { white-space: pre-line; } /* 문장마다 줄을 바꾼다(늘 내 단계보다 높은 상대 · 다음 단계에서 더 센 상대) */
+.is-odds .modal-note { white-space: pre-line; } /* 문장마다 줄을 바꾼다(만나는 범위 · 다음 단계에서 더 센 상대) */
 @media (max-width: 640px) {
   .rt-groups { grid-template-columns: minmax(0, 1fr); }
   .modal-card.is-rank, .modal-card.is-odds { padding: 22px 16px 16px; }

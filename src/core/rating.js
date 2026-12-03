@@ -14,8 +14,8 @@ export const S1_PROFILE_BACKUP_KEY = 'onecard-player-profile-s1-backup';
 export const S2_PROGRESS_KEY = 'onecard-s2-progress-v1';
 
 // AI 상대 난이도 — 내 단계와 같은 20단계(금별 1단계 ~ 왕관 5단계 그림 · 이름, 11-27 선생님 「만나는 AI 상대도 왜 2종류의 난이도밖에 없어 — 세분화」).
-// 옛 ★1~★8 AI 는 1 · 2 · 3 · 5 · 8 · 11 · 15 · 20단계에 그대로 두고, 사이 단계는 이웃 두 AI 를 섞어 세기가 고르게 오른다(core/ai-player.js AI_LEVELS).
-// tier = 옛 별로 치면 몇 성인지(경험치 · 생각하는 시간 · 반응에 씀). status = 대결 화면 · 게임판 · 만나는 상대 창에 나오는 한 줄
+// 단계마다 쓰는 AI 는 core/ai-player.js AI_LEVELS(12-03 9~20단계를 낮춤 — 20단계 = 옛 15단계쯤 · 13~20단계는 가끔 쉬운 수).
+// tier = 그 단계를 옛 별로 친 값(경험치 · 생각하는 척 시간 · 반응에 씀 — 12-03 세기를 낮출 때 그대로 둠). status = 대결 화면 · 게임판 · 만나는 상대 창에 나오는 한 줄
 export const AI_LEVEL_COUNT = 20;
 export const AI_OPPONENTS = Object.freeze([
   { level: 1, tier: 1, status: '마음 가는 카드를 고르고 있어요' },
@@ -28,16 +28,16 @@ export const AI_OPPONENTS = Object.freeze([
   { level: 8, tier: 5, status: '공개된 정보로 다음 수를 읽어요' },
   { level: 9, tier: 5.33, status: '가끔 나온 카드를 세어 봐요' },
   { level: 10, tier: 5.67, status: '나온 카드를 자주 세어 봐요' },
-  { level: 11, tier: 6, status: '지나간 카드를 모두 기억해요' },
-  { level: 12, tier: 6.25, status: '가끔 나올 카드를 그려 봐요' },
-  { level: 13, tier: 6.5, status: '나올 카드를 자주 그려 봐요' },
-  { level: 14, tier: 6.75, status: '거의 늘 나올 카드를 그려 보고 골라요' },
-  { level: 15, tier: 7, status: '나올 카드를 수백 번 그려 봐요' },
-  { level: 16, tier: 7.2, status: '나올 카드를 더 많이 그려 봐요' },
-  { level: 17, tier: 7.4, status: '좋은 수에 생각을 몰아 써요' },
+  { level: 11, tier: 6, status: '나온 카드를 더 자주 세어 봐요' },
+  { level: 12, tier: 6.25, status: '거의 늘 나온 카드를 세어 봐요' },
+  { level: 13, tier: 6.5, status: '가끔 나올 카드를 그려 봐요' },
+  { level: 14, tier: 6.75, status: '나올 카드를 종종 그려 봐요' },
+  { level: 15, tier: 7, status: '나올 카드를 자주 그려 봐요' },
+  { level: 16, tier: 7.2, status: '나올 카드를 더 자주 그려 봐요' },
+  { level: 17, tier: 7.4, status: '두 수에 한 번은 끝까지 둬 봐요' },
   { level: 18, tier: 7.6, status: '판을 끝까지 여러 번 두어 봐요' },
   { level: 19, tier: 7.8, status: '아주 깊이 읽고 골라요' },
-  { level: 20, tier: 8, status: '가장 깊이 읽고 골라요' },
+  { level: 20, tier: 8, status: '가장 깊이 읽지만 가끔 실수해요' },
 ].map((entry) => Object.freeze({ key: `lv${entry.level}`, ...entry })));
 export const MAX_AI_STARS = 8;
 export const BONUS_MATCH_MULTIPLIER = 2;
@@ -57,20 +57,21 @@ export const FRIEND_WIN_REWARDS = Object.freeze({ 1: 180, 2: 260, 3: 360, 4: 490
 // 친구 대전 승리 점수 — 판 점수와 보상 상자 기본 점수(11-29)가 함께 쓴다
 export const friendWinReward = (opponentStars) => FRIEND_WIN_REWARDS[Math.min(5, Math.max(1, safeInteger(opponentStars, 1)))];
 
-// 만나는 AI 난이도(단계: %) — 내 단계(core/rank.js 20단계)마다 표 하나, 늘 내 단계보다 높은 상대만
-// (11-29 선생님 「계급 올랐을 때 붙는 상대 잘 나오는지」 · 「계급을 좀 더 올려도 돼, 내 계급보다 낮은 상대만 안 만나면 돼, 같은 계급도 안 만나도 될 듯」).
-// 한 단계 위 50% · 두 단계 위 30% · 세 단계 위 20%. 위가 모자라면 남는 몫은 왕관 5 로 — 왕관 4 · 5 는 왕관 5 만(더 높은 단계가 없다).
-// 전에는 점수대 경계가 옛 별 점수(500 · 1,500 · … · 60만)라 단계가 19번 오르는 동안 그 자리에서 상대가 바뀐 것은 3번뿐이었고 왕관 3 · 4 는 평균 왕관 2 를 만났다.
-// 모의 실험(economy-sim 가정 승률, 400명): 0 → 100만 549 → 523판 · 루비 1까지 50 → 51판 · 왕관 1 → 5 192 → 174판
-const ABOVE_MINE = [50, 30, 20];
+// 만나는 AI 난이도(단계: %) — 내 단계(core/rank.js 20단계)마다 표 하나(단계가 오르는 그 점수에서 상대도 바뀜)
+// 12-03 선생님 「계급도 랜덤으로 만나게 — 자기보다 2단계 아래부터 2단계 위까지」 → 내 단계 −2 ~ +2 가운데 있는 단계를 고르게(다섯이면 20%씩).
+// 끝(금별 1 · 2, 왕관 4 · 5)은 있는 단계만 나누고, 100 이 안 나눠지면 남는 1 은 내 단계에(셋이면 34 · 33 · 33).
+// (11-29 ~ 12-03 에는 「내 계급보다 낮은 상대만 안 만나면 돼」로 한 단계 위 50 · 두 단계 위 30 · 세 단계 위 20% 였음)
+// 모의 실험(economy-sim 가정 승률, 1,000명, AI 낮춤과 함께): 0 → 100만 443 → 470판 · 루비 1까지 43 → 55판 · 왕관 1까지 295 → 324판(아래 단계 상대는 이기면 받는 점수가 적음)
+const MATCH_REACH = 2;
 const RANK_MINS = RANK_UNITS.flatMap((unit) => unit.thresholds);
 const band = (min, max, odds) => Object.freeze({ min, max, weights: Object.freeze(Array.from({ length: AI_LEVEL_COUNT }, (_, index) => odds[index + 1] || 0)) });
 export const MATCH_BANDS = Object.freeze(RANK_MINS.map((min, index) => {
-  const odds = {};
-  ABOVE_MINE.forEach((weight, step) => {
-    const level = Math.min(AI_LEVEL_COUNT, index + 2 + step); // 내 단계 = index + 1
-    odds[level] = (odds[level] || 0) + weight;
-  });
+  const mine = index + 1;
+  const levels = [];
+  for (let level = Math.max(1, mine - MATCH_REACH); level <= Math.min(AI_LEVEL_COUNT, mine + MATCH_REACH); level += 1) levels.push(level);
+  const share = Math.floor(100 / levels.length);
+  const odds = Object.fromEntries(levels.map((level) => [level, share]));
+  odds[mine] += 100 - share * levels.length;
   return band(min, index + 1 < RANK_MINS.length ? RANK_MINS[index + 1] - 1 : Number.POSITIVE_INFINITY, odds);
 }));
 

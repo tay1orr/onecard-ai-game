@@ -10,7 +10,7 @@ import { CHARACTERS, makeRival, pickPersona, shufflePersonas } from '../src/data
 import { mergeProfiles3, snapshotForBase } from '../src/core/profile-merge.js';
 import { SEASON, PASS_REWARDS, tierForXp, tierProgress, xpForMatch, isOpeningEventActive } from '../src/core/season.js';
 import { PROFILE_KEY, recordMatchResult, loadPlayerProfile, MATCH_BANDS, matchmakingWeights, playerStarsForPoints, AI_OPPONENTS, AI_LEVEL_COUNT, WIN_REWARDS, FRIEND_WIN_REWARDS, LOSS_PENALTIES } from '../src/core/rating.js';
-import { AI_LEVELS, chooseAiMove, engineFor } from '../src/core/ai-player.js';
+import { AI_LEVELS, SLIP_ENGINE, chooseAiMove, engineFor } from '../src/core/ai-player.js';
 import { ELITE_KEYS } from '../src/core/ai-elite.js';
 import { OneCardGame } from '../src/core/game-engine.js';
 import { MultiplayerClient } from '../src/net/multiplayer.js';
@@ -180,26 +180,30 @@ check(COSMETICS.filter((item) => item.threshold > 300000 && item.threshold <= 40
 // AI 난이도 20단계(11-27 선생님 「만나는 AI 상대도 왜 2종류의 난이도밖에 없어 — 세분화」)
 check(MATCH_BANDS.every((band) => band.weights.length === AI_LEVEL_COUNT && band.weights.reduce((sum, value) => sum + value, 0) === 100), '점수대별 상대 확률은 20단계 합이 100이어야 함');
 check(MATCH_BANDS.every((band, index) => index === 0 || band.min === MATCH_BANDS[index - 1].max + 1) && MATCH_BANDS[0].min === 0 && MATCH_BANDS.at(-1).max === Number.POSITIVE_INFINITY, '점수대는 0점부터 빈틈없이 이어져야 함');
-// 11-29 선생님 「계급 올랐을 때 붙는 상대 잘 나오는지」 · 「내 계급보다 낮은 상대만 안 만나면 돼, 같은 계급도 안 만나도 될 듯」
-// — 상대 표는 내 단계마다 하나(단계가 오르는 그 점수에서 상대도 바뀜), 늘 내 단계보다 높은 상대만(왕관 5 만 왕관 5)
+// 12-03 선생님 「계급도 랜덤으로 만나게 — 자기보다 2단계 아래부터 2단계 위까지」
+// — 상대 표는 내 단계마다 하나(단계가 오르는 그 점수에서 상대도 바뀜), 내 단계 −2 ~ +2 가운데 있는 단계를 고르게
 const { RANK_UNITS: rankUnits, rankForPoints: rankOf } = await import('../src/core/rank.js');
 check(JSON.stringify(MATCH_BANDS.map((band) => band.min)) === JSON.stringify(rankUnits.flatMap((unit) => unit.thresholds)), '상대 표 경계 = 내 단계 문턱(단계가 오르면 그 자리에서 상대도 바뀜)');
 const levelsAt = (points) => matchmakingWeights(points).map((weight, index) => (weight > 0 ? index + 1 : 0)).filter(Boolean);
-check(MATCH_BANDS.every((band) => levelsAt(band.min).every((level) => level > rankOf(band.min).level || level === AI_LEVEL_COUNT)), '내 단계보다 낮거나 같은 상대는 안 만남(가장 높은 왕관 5 만 왕관 5 끼리)');
+const reachOf = (mine) => Array.from({ length: 5 }, (_, step) => mine - 2 + step).filter((level) => level >= 1 && level <= AI_LEVEL_COUNT);
+check(MATCH_BANDS.every((band) => levelsAt(band.min).join() === reachOf(rankOf(band.min).level).join()), '내 단계 두 단계 아래부터 두 단계 위까지(있는 단계만) 만남');
+check(MATCH_BANDS.every((band) => { const shares = band.weights.filter((weight) => weight > 0); return Math.max(...shares) - Math.min(...shares) <= 1; }), '만나는 단계끼리 확률이 고름(100 이 안 나눠지면 1 차이)');
 const meanLevel = (points) => matchmakingWeights(points).reduce((sum, weight, index) => sum + weight * (index + 1), 0) / 100;
-check(MATCH_BANDS.every((band, index) => index === 0 || meanLevel(band.min) > meanLevel(MATCH_BANDS[index - 1].min) || levelsAt(band.min).join() === String(AI_LEVEL_COUNT)), '단계가 오를 때마다 만나는 난이도도 오름(왕관 4 → 5 는 둘 다 왕관 5 만)');
-check(JSON.stringify(levelsAt(0)) === '[2,3,4]' && matchmakingWeights(0)[1] === 50 && matchmakingWeights(0)[2] === 30 && matchmakingWeights(0)[3] === 20, '한 단계 위 50% · 두 단계 위 30% · 세 단계 위 20%');
-check(levelsAt(750000).join() === '19,20' && levelsAt(870000).join() === '20' && levelsAt(1000000).join() === '20', '위가 모자라면 왕관 5 로 — 왕관 3 은 왕관 4 · 5, 왕관 4 · 5 는 왕관 5 만');
+check(MATCH_BANDS.every((band, index) => index === 0 || meanLevel(band.min) > meanLevel(MATCH_BANDS[index - 1].min)), '단계가 오를 때마다 만나는 난이도도 오름');
+check(levelsAt(0).join() === '1,2,3' && matchmakingWeights(0)[0] === 34 && levelsAt(160000).join() === '8,9,10,11,12' && levelsAt(160000).every((level) => matchmakingWeights(160000)[level - 1] === 20), '금별 1 은 1 ~ 3단계(내 단계 34%), 루비 5 는 8 ~ 12단계 20%씩');
+check(levelsAt(870000).join() === '17,18,19,20' && levelsAt(1000000).join() === '18,19,20' && matchmakingWeights(1000000)[AI_LEVEL_COUNT - 1] === 34, '왕관 4 는 17 ~ 20단계, 왕관 5 는 18 ~ 20단계(내 단계 34%)');
 check(playerStarsForPoints(330000) === 7 && playerStarsForPoints(400000) === 8, '33만 점은 ★7, 40만 점부터 ★8');
 check(AI_OPPONENTS.length === AI_LEVEL_COUNT && AI_OPPONENTS.every((opponent, index) => opponent.level === index + 1 && opponent.key === `lv${index + 1}` && opponent.status) && CHARACTERS.length === 15 && new Set(CHARACTERS.map((persona) => persona.id)).size === 15, '난이도 20단계(lv1~lv20, 설명 한 줄씩), 상대 캐릭터 열다섯');
 check([1, 2, 3, 5, 8, 11, 15, 20].every((level, index) => AI_OPPONENTS[level - 1].tier === index + 1) && AI_OPPONENTS.every((opponent, index) => index === 0 || opponent.tier > AI_OPPONENTS[index - 1].tier), '옛 ★1~★8 은 1 · 2 · 3 · 5 · 8 · 11 · 15 · 20단계, 옛 별로 친 값은 단계마다 오름');
-// 엔진 — 옛 별 자리는 그 엔진 그대로, 사이 단계는 이웃 둘을 섞고(센 쪽 비율이 오름), 16~19단계는 판을 더 많이 그려 봄
+// 엔진 — 1~8단계는 옛 ★1~★5 그대로 · 섞기, 9~20단계는 카드 세기(star6) · 끝까지 두어 보기(star7)를 수마다 섞음
+// 12-03 선생님 「난이도가 너무 높아」 → 가장 센 20단계 = star7 90% + 쉬운 수 10%(옛 15단계쯤) · star8 은 단계에서 뺌 · 13~20단계는 열 수에 한 수 쉬운 수
 const ENGINES = ['star1', 'star2', 'star3', 'star4', 'star5', ...ELITE_KEYS];
-check(AI_LEVELS.length === AI_LEVEL_COUNT && AI_LEVELS.every((plan, index) => plan.level === index + 1 && ENGINES.includes(plan.base) && (!plan.up || (ENGINES.includes(plan.up) && plan.mix > 0 && plan.mix < 1 && ENGINES.indexOf(plan.up) === ENGINES.indexOf(plan.base) + 1))), '단계마다 엔진이 있고, 섞는 단계는 바로 위 엔진을 0~1 사이 비율로');
-check([1, 2, 3, 5, 8, 11, 15, 20].every((level, index) => AI_LEVELS[level - 1].base === `star${index + 1}` && !AI_LEVELS[level - 1].up), '옛 ★ 자리 단계는 옛 엔진 그대로(섞지 않음)');
-const strength = (plan) => ENGINES.indexOf(plan.base) + (plan.up ? plan.mix : 0);
-check(AI_LEVELS.every((plan, index) => index === 0 || strength(plan) > strength(AI_LEVELS[index - 1])), '단계가 오를수록 엔진 세기(섞는 비율 포함)가 늘 오름');
-check(engineFor('lv13', () => 0.49) === 'star7' && engineFor('lv13', () => 0.51) === 'star6' && engineFor('lv20') === 'star8' && engineFor('star5') === 'star5' && engineFor('lv99') === 'star8', '단계 키는 이번 수의 엔진으로, 옛 키는 그대로');
+check(AI_LEVELS.length === AI_LEVEL_COUNT && AI_LEVELS.every((plan, index) => plan.level === index + 1 && ENGINES.includes(plan.base) && (!plan.up || (ENGINES.includes(plan.up) && plan.mix > 0 && plan.mix < 1 && ENGINES.indexOf(plan.up) === ENGINES.indexOf(plan.base) + 1)) && (plan.slip || 0) + (plan.mix || 0) < 1), '단계마다 엔진이 있고, 섞는 단계는 바로 위 엔진을, 몫의 합은 1 아래');
+check([1, 2, 3, 5, 8].every((level, index) => AI_LEVELS[level - 1].base === `star${index + 1}` && !AI_LEVELS[level - 1].up && !AI_LEVELS[level - 1].slip), '1 · 2 · 3 · 5 · 8단계는 옛 ★1~★5 엔진 그대로(섞지 않음)');
+const strength = (plan) => { const slip = plan.slip || 0; const mix = plan.mix || 0; return slip * ENGINES.indexOf(SLIP_ENGINE) + mix * ENGINES.indexOf(plan.up || plan.base) + (1 - slip - mix) * ENGINES.indexOf(plan.base); };
+check(AI_LEVELS.every((plan, index) => index === 0 || strength(plan) > strength(AI_LEVELS[index - 1])), '단계가 오를수록 엔진 세기(섞는 몫 · 쉬운 수 포함)가 늘 오름');
+check(AI_LEVELS.every((plan) => plan.base !== 'star8' && plan.up !== 'star8') && AI_LEVELS.every((plan) => (plan.level >= 13 ? plan.slip === 0.1 : !plan.slip)) && AI_LEVELS[AI_LEVEL_COUNT - 1].base === 'star7', '12-03 낮춤: star8 은 안 쓰고 20단계는 star7, 13~20단계는 열 수에 한 수 쉬운 수');
+check(engineFor('lv20', () => 0.05) === SLIP_ENGINE && engineFor('lv20', () => 0.5) === 'star7' && engineFor('lv13', () => 0.15) === 'star7' && engineFor('lv13', () => 0.25) === 'star6' && engineFor('lv9', () => 0.1) === 'star6' && engineFor('lv9', () => 0.3) === 'star5' && engineFor('star5') === 'star5' && engineFor('lv99', () => 0.5) === 'star7', '단계 키는 이번 수의 엔진으로(난수 하나: 쉬운 수 → 센 엔진 → 기본), 옛 키는 그대로');
 const sampleRandom = (seed) => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 const sampleGame = new OneCardGame({ random: sampleRandom(5) });
 sampleGame.reset('lv1');
@@ -345,10 +349,10 @@ check(rankAt(0) === 'star1' && rankAt(999) === 'star1' && rankAt(1000) === 'star
 check(rankAt(42000) === 'ruby1' && rankAt(160000) === 'ruby5' && rankAt(199999) === 'ruby5' && rankAt(200000) === 'rose1', '루비 → 분홍 장미 경계');
 check(rankAt(335000) === 'rose3' && rankAt(540000) === 'crown1' && rankAt(1000000) === 'crown5' && rankAt(5000000) === 'crown5' && rankForPoints(1000000).next === null, '분홍 장미 → 왕관, 100만 점이 마지막(다음 없음)');
 check(rankForPoints(41999).next?.name === '루비 1단계' && rankForPoints(-5).level === 1 && rankForPoints('abc').level === 1, '다음 단계 이름 · 이상한 점수는 1단계');
-// AI 난이도도 내 단계와 같은 20단계 이름 · 그림(11-27) — 11-29 부터 늘 내 단계보다 높게: 36,280점(금별 5)은 루비 1 ~ 3, 569,515점(왕관 1)은 왕관 2 ~ 4 를 만남
+// AI 난이도도 내 단계와 같은 20단계 이름 · 그림(11-27) — 12-03 부터 내 단계 ±2: 36,280점(금별 5)은 금별 3 ~ 루비 2, 569,515점(왕관 1)은 분홍 장미 4 ~ 왕관 3 을 만남
 const { rankForLevel } = await import('../src/core/rank.js');
 const unitsAt = (points) => matchmakingWeights(points).map((weight, index) => (weight > 0 ? `${rankForLevel(index + 1).unit}${rankForLevel(index + 1).count}` : null)).filter(Boolean).join(',');
-check(unitsAt(36280) === 'ruby1,ruby2,ruby3' && unitsAt(569515) === 'crown2,crown3,crown4', `만나는 난이도 단계 — 36,280점 ${unitsAt(36280)} · 569,515점 ${unitsAt(569515)}`);
+check(unitsAt(36280) === 'star3,star4,star5,ruby1,ruby2' && unitsAt(569515) === 'rose4,rose5,crown1,crown2,crown3', `만나는 난이도 단계 — 36,280점 ${unitsAt(36280)} · 569,515점 ${unitsAt(569515)}`);
 check(rankForLevel(0).level === 1 && rankForLevel(99).level === 20, '벗어난 단계는 끝에 맞춤');
 
 // 배경음악 목록(scripts/build-music.mjs) — 넣은 곡은 파일이 있고 장면은 로비 · 대전뿐, 출처가 적혀 있음
